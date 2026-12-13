@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger
 @SuppressLint("SetJavaScriptEnabled")
 class AppRuntime(private val context: Context, private val store: BundleStore, val appId: String, val revision: String,
                  private val status: (String) -> Unit, private val ready: () -> Unit, private val failed: (String) -> Unit,
-                 private val diagnostic: (String) -> Unit) {
+                 private val diagnostic: (String) -> Unit, private val testing: Boolean = false) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val manifest = store.manifest(appId, revision)
     private val origin = "https://$appId.substrate.invalid"
@@ -58,7 +58,7 @@ class AppRuntime(private val context: Context, private val store: BundleStore, v
         })
         webView.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
-                val allowed = !closed && request.origin.toString().trimEnd('/') == origin &&
+                val allowed = !testing && !closed && request.origin.toString().trimEnd('/') == origin &&
                     request.resources.contentEquals(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) &&
                     context.checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED &&
                     runCatching { Policy.check(manifest, store.app(appId)!!.grants, store.bans(), "camera") }.isSuccess
@@ -127,7 +127,7 @@ class AppRuntime(private val context: Context, private val store: BundleStore, v
                 val result: Any = when (method) {
                     "frontend.ready" -> { require(!fromNode); webReady = true; checkReady(); true }
                     "frontend.failed" -> { require(!fromNode); fail("Frontend failed: ${params.optString("message").take(500)}"); true }
-                    "diagnostic" -> { diagnostic(params.optString("message").take(2000)); true }
+                    "diagnostic" -> { if (testing) fail(params.optString("message").take(400)) else diagnostic(params.optString("message").take(2000)); true }
                     "backend.call" -> {
                         require(!fromNode)
                         withTimeout(15000) {

@@ -7,8 +7,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-class BundleStore(context: Context) {
-    private val root = File(context.filesDir, "substrate").apply { mkdirs() }
+class BundleStore private constructor(private val root: File) {
+    constructor(context: Context) : this(File(context.filesDir, "substrate").apply { mkdirs() })
     private val catalogFile = AtomicFile(File(root, "catalog.json"))
     private var catalog = if (catalogFile.baseFile.exists()) JSONObject(catalogFile.openRead().bufferedReader().use { it.readText() }) else JSONObject().put("apps", JSONObject()).put("bans", JSONArray())
     private fun persist() = atomicWrite(catalogFile, catalog.toString().toByteArray())
@@ -140,6 +140,7 @@ class BundleStore(context: Context) {
         File(root, "apps/$id/revisions").listFiles()?.filter { it.name !in keep }?.forEach { it.deleteRecursively() }
     }
     companion object {
+        internal fun scratch(folder: File) = BundleStore(folder.apply { require(isDirectory) })
         fun validPath(path: String) = path.matches(Regex("[a-zA-Z0-9_./-]+")) && path.split('/').none { it.isEmpty() || it == "." || it == ".." } && !path.lowercase().startsWith("web/__substrate")
         private fun atomicWrite(file: AtomicFile, bytes: ByteArray) {
             file.baseFile.parentFile!!.mkdirs()

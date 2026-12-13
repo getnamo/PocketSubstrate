@@ -78,6 +78,8 @@ class MainActivity : ComponentActivity() {
     @Composable private fun HostScreen(host: HostController) {
         var base by remember { mutableStateOf(host.endpoint) }
         var model by remember { mutableStateOf(host.model) }
+        var search by remember { mutableStateOf("") }
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
         var prompt by remember { mutableStateOf("") }
         var edit by remember { mutableStateOf<String?>(null) }
         var tab by remember { mutableStateOf(if (intent.hasExtra("review") || intent.hasExtra("activityFeed")) "Activity" else "Apps") }
@@ -200,20 +202,30 @@ class MainActivity : ComponentActivity() {
                             FilledIconButton(onClick={tab="Studio"},modifier=Modifier.semantics{contentDescription="Create app"}) { Glyph("Create") }
                         }
                     }
-                    key(tab) {
+                    if(tab == "Apps") {
+                        OutlinedTextField(search, { search=it }, modifier=Modifier.fillMaxWidth().padding(horizontal=18.dp),
+                            placeholder={Text("Search apps")}, singleLine=true, shape=RoundedCornerShape(18.dp),
+                            leadingIcon={Glyph("Search",muted)},
+                            trailingIcon={if(search.isNotEmpty()) Tool("Clear search") { search="" }},
+                            keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(imeAction=androidx.compose.ui.text.input.ImeAction.Search),
+                            keyboardActions=androidx.compose.foundation.text.KeyboardActions(onSearch={focus.clearFocus()}))
+                    }
+                    key(tab, search.trim().lowercase()) {
                     Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if(host.notice.isNotEmpty()) TextButton(onClick=host::clearNotice) { Text(host.notice + "  ×") }
                         when (tab) {
                             "Apps" -> {
-                                val installed = host.apps.filter { it.active != null }
-                                if(pending.isNotEmpty()) Surface(onClick={tab="Activity"}, color=Color(0xff203c34),shape=RoundedCornerShape(16.dp)) {
+                                val installed = host.apps.filter { it.active != null && it.name.contains(search.trim(), ignoreCase=true) }
+                                if(search.isBlank() && pending.isNotEmpty()) Surface(onClick={tab="Activity"}, color=Color(0xff203c34),shape=RoundedCornerShape(16.dp)) {
                                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment=Alignment.CenterVertically) {
                                         Glyph("Activity",mint)
                                         Text("${pending.size} ready to review", Modifier.weight(1f).padding(start=12.dp),color=mint)
                                         Text("View  ›",color=mint)
                                     }
                                 }
-                                if(installed.isEmpty()) {
+                                if(installed.isEmpty() && search.isNotBlank()) {
+                                    Text("No matching apps",color=muted)
+                                } else if(installed.isEmpty()) {
                                     Text("Your library is empty",style=MaterialTheme.typography.titleLarge)
                                     Text("Try an included example in Activity or describe your own app in Studio.",color=muted)
                                     Button(onClick={tab="Studio"}) { Text("Open Studio") }
@@ -221,7 +233,7 @@ class MainActivity : ComponentActivity() {
                                 installed.forEach { app ->
                                     val description = remember(app.active) { host.store.manifest(app.id, app.active!!).description }
                                     AppRow(app, if(app.pending!=null) "Update available" else description.ifBlank { "Open app" },
-                                        { host.launch(app.id) }, { detail=app.id })
+                                        { focus.clearFocus(); host.launch(app.id) }, { focus.clearFocus(); detail=app.id })
                                 }
                             }
                             "Activity" -> {
@@ -336,9 +348,9 @@ class MainActivity : ComponentActivity() {
         }
         editing?.let { app ->
             var question by remember(app) { mutableStateOf("") }
-            fun submit(ask: Boolean, camera: Boolean = false) {
+            fun submit(ask: Boolean, camera: Boolean = false, test: Boolean = false) {
                 val message = if (target.isBlank()) question else "Selected UI element (data): $target\nUser request: $question"
-                host.enqueue(app, if(camera) "Add camera permission" else message, if(ask) "Ask" else if(camera) "Camera" else "Edit")
+                host.enqueue(app, if(camera) "Add camera permission" else message, if(test) "Test & fix" else if(ask) "Ask" else if(camera) "Camera" else "Edit")
                 editing = null
                 if(host.runningId==null) tab="Activity"
             }
@@ -348,6 +360,8 @@ class MainActivity : ComponentActivity() {
                     if (target.isNotBlank()) Text(target, fontFamily = FontFamily.Monospace)
                     OutlinedTextField(question, { question = it.take(2000) }, label = { Text("Question or change") })
 
+                    OutlinedButton(enabled = question.isNotBlank(), onClick = { submit(false, test = true) }) { Text("Test & fix") }
+                    Text("Describe the expected behavior. The model plans a test and gets the failure report. Android runs a temporary copy with empty storage and no device grants. Passing fixes go to review.", style = MaterialTheme.typography.bodySmall)
                     if (app.pending != null) Text("Further edits will wait for review.")
                     if (app.pending == null && remember(app.active) { host.store.file(app.id, app.active!!, "web/app.js").let { it.isFile && it.readText().contains("getUserMedia") } } && host.store.manifest(app.id, app.active!!).capabilities.none { it.name == "camera" })
                         TextButton(onClick = { submit(false, true) }) { Text("Add camera request locally") }

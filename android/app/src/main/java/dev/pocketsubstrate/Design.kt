@@ -35,6 +35,8 @@ private val paths = mapOf(
     "Activity" to "M2 12H7L10 4L14 20L17 12H22",
     "Settings" to "M3 7H8M12 7H21M3 17H13M17 17H21 M8 5H12V9H8Z M13 15H17V19H13Z",
     "Fullscreen" to "M3 9V3H9 M15 3H21V9 M21 15V21H15 M9 21H3V15",
+    "Search" to "M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10 M15 15L21 21",
+    "Clear search" to "M5 5L19 19 M5 19L19 5",
     "Close app" to "M5 5L19 19 M5 19L19 5",
     "Back" to "M20 12H4L11 5M4 12L11 19",
     "Manage" to "M5 12h.5 M12 12h.5 M19 12h.5",
@@ -103,7 +105,7 @@ private val paths = mapOf(
                 if(task.status=="Awaiting review") Text("Waiting for the previous revision. Review it above to continue.",color=muted)
                 Row {
                     if(output.isNotEmpty() || task.active) TextButton(onClick={expanded=!expanded}) {
-                        Text(if(expanded) "Hide" else if(task.active) "Watch live" else if(task.kind=="Ask") "Read answer" else "Details")
+                        Text(if(expanded) "Hide" else if(task.active) "Watch live" else if(task.kind=="Test & fix") "Test report" else if(task.kind=="Ask") "Read answer" else "Details")
                     }
                     if(task.active) TextButton(onClick={host.cancel(task)}) { Text("Cancel") }
                     if(task.status=="Ready") Button(onClick={review(task.id)}) { Text("Review") }

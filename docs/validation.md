@@ -6,6 +6,7 @@ This records reproducible project evidence, not a developer's machine inventory.
 
 | Check | Coverage |
 | --- | --- |
+| Android instrumentation `RepairTest` | Opt-in with `directBase` and `model` on a disposable test profile. A live endpoint plans a counter test, receives the incorrect Node result, proposes a fix and must pass the original assertion before review. Checks that the installed revision stays active. |
 | `npm test` | Deterministic bundles, real Node backend execution, manifest/path/scope rejection, Node SDK IPC, TLS pairing/authentication and reconnect catch-up |
 | `npm run check` | SDK TypeScript contract |
 | Android JVM tests | Capability declaration/grant/ban intersection, expanded origin scopes, unsafe paths |

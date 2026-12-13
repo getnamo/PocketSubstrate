@@ -40,9 +40,19 @@ Direct mode uses an unauthenticated OpenAI-compatible Chat Completions endpoint 
 
 ### Ask about an installed Studio app or change it
 
+Use **Search apps** at the top of **My apps** to filter installed names as you type. Matching ignores case. Clear the field to restore the full list.
+
 With Direct Studio configured, open **Manage → Ask or edit** or tap the pencil while running a Studio app. To target a control, choose **⋯ → Pick element** and tap the control. Check the displayed selector before submitting. **Ask** returns an answer. **Edit** stages a replacement for review, preserving the installed app ID and saved data. Additional edits wait for the previous review and use the active version when they start. Both actions send the active Studio source and request to the configured model, including the selected element description when present. This works for Studio apps originally delivered by a desktop as well.
 
 For an older Studio app that already calls video-only getUserMedia, **Add camera request locally** stages a camera declaration without contacting the model. Inspect the revision, select camera and use **Allow host camera** to authorize Android access. A global camera ban overrides grants. Only grant camera to trusted code. If the app also has network access, it could send captured data to granted destinations.
+
+### Test and repair a Studio app
+
+In **Ask or edit**, describe an action and its expected result, such as “Tap Plus once and check that the count reads 1.” Choose **Test & fix**. Follow progress in **Activity** or return later and open **Test report**.
+
+The configured model receives the request and active source and designs up to ten steps. Android runs them in a temporary WebView and Node instance with empty storage and no device or network grants. On failure the model receives diagnostics, including observed text and errors, for one repair attempt. Android runs the proposed code with the original permission declarations and repeats the same steps. Only a passing repair goes to review. Inspect the changes before installing.
+
+Tests can click elements, fill fields and check DOM visibility or text. They cannot verify canvas rendering, real gestures, timing-sensitive gameplay, hardware or existing user data. Check the report to see which assertions the model chose.
 
 ### Fullscreen and Activity
 

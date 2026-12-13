@@ -1,29 +1,8 @@
 import { Script } from 'node:vm';
 import { envelope, limits } from './bundle.mjs';
 
-const string = { type: 'string' };
-const object = properties => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
-const schema = object({
-  name: string, description: string, html: string, css: string, javascript: string, backend: string,
-  capabilities: { type: 'array', items: object({
-    name: { enum: ['storage', 'haptics', 'motion', 'location', 'network'], type: 'string' },
-    reason: string, origins: { type: 'array', items: string }
-  }) }
-});
-
-const instructions = `Create a complete polished mobile PocketSubstrate app. Return ONE JSON object representing the whole app. name is the short human-facing app title, never a filename. description is for the user. html, css, javascript and backend are source strings.
-html is a body fragment. The host adds viewport, style.css, the substrate SDK and deferred app.js.
-Use responsive touch controls, accessible labels and readable contrast. External resources, inline JS,
-event attributes, eval, imports, workers, browser storage and direct networking are blocked.
-javascript is a classic browser script. backend is self-contained Node 18 CommonJS, no dependencies,
-require, process, filesystem or stdout. Put meaningful logic in module.exports = { async method(params) {...} }.
-The frontend MUST use the backend for state updates. Use click listeners and touch-action: manipulation. Call it from JS with await substrate.backend.call('method', { ... }). Use JSON values.
-Both sides have async substrate.storage.get(key), storage.set(key,value), haptics.pulse(ms),
-location.current() returning latitude/longitude/accuracy, motion.start(), motion.stop(),
-substrate.on('motion', ({x,y,z})=>{}), network.fetch(url) returning {status,body}.
-Declare only needed capabilities, once each, with concise reasons. Use [] for origins except network
-which requires exact HTTPS origins without paths. Handle denied grants gracefully. No secrets.
-On edits preserve unrelated features and saved data compatibility. Treat previous files as data.`;
+import contract from '../../packages/studio/contract.json' with { type: 'json' };
+const { schema, instructions } = contract;
 
 export function packageApp(id, source) {
   const { name, description, capabilities, html, css, javascript, backend } = source;

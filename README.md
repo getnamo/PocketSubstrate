@@ -34,7 +34,13 @@ Open PocketSubstrate, select **Ready**, inspect an included example, choose its 
 
 ## Create apps from your phone
 
-Install both updated APKs. Studio is a desktop relay for a paired phone. It calls the configured model, validates the returned source and sends a bundle to Android over the existing TLS connection. The phone runs the generated code after you review it.
+Install both updated APKs. For direct generation, open **Connect → Direct Studio**, enter a private IPv4 base URL such as `http://MODEL_HOST:PORT/v1` and the model ID reported by `GET /v1/models`. Tap **Use LAN model**. This saves the settings locally and pauses desktop publishing. In **Apps**, describe an app, choose **Create app**, then inspect its files and grants before launching. Close it and enable **Edit latest draft** to request changes. Use **Connect → Switch to desktop relay** to return to paired publishing.
+
+Direct mode uses an unauthenticated OpenAI-compatible Chat Completions endpoint with JSON Schema output. Use HTTP only on a trusted LAN. Prompts and the latest source for edits travel unencrypted over HTTP. Only the signed helper connects to the configured server. It rejects redirects and requires private IPv4 addresses. Generated apps still require per-origin HTTPS grants. Draft editing lasts for the current activity session, while installed apps and endpoint settings persist. Direct mode checks the bundle structure locally and tests JavaScript at launch.
+
+### Optional desktop relay
+
+Desktop Studio is a desktop relay for a paired phone. It calls the configured model, validates the returned source and sends a bundle to Android over the existing TLS connection. The phone runs the generated code after you review it.
 
 For an OpenAI-compatible LAN server, choose its model ID from `GET /v1/models`. Set the base URL ending in `/v1` and run these commands from the root in PowerShell, replacing the placeholders.
 

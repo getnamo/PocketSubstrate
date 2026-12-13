@@ -8,4 +8,5 @@ oneway interface INetworkService {
     void send(String message);
     void fetch(String requestId, String url, String allowedOrigins, IReply reply);
     void cancelFetch(String requestId);
+    void generate(String requestId, String base, String body, IReply reply);
 }

@@ -23,6 +23,8 @@ Instrumentation and the dedicated publisher driver mutate test apps, grants, and
 
 With both debug APKs and the instrumentation APK built, configure a LAN model as described in README and run `npm run test:emulator-e2e -- --studio` on a dedicated emulator. This sends two real generation prompts and replaces the test pairing. The test checks that the generated app displays the expected value, that the backend answers RPC, and that an edit preserves app identity and revision history. Model output can vary. The hosted Responses adapter uses a simulated response in desktop tests.
 
+For direct mode, install both APKs and the test APK on a dedicated target. Run `adb shell am instrument -w -e class dev.pocketsubstrate.PublisherE2eTest -e directBase BASE_URL -e model MODEL_ID dev.pocketsubstrate.test/androidx.test.runner.AndroidJUnitRunner`. This replaces the test pairing and endpoint settings. The same generation and revision assertions run without Studio on the desktop. Ensure the emulator's virtual network does not overlap the server subnet.
+
 ## Architecture evidence
 
 The initial WebView configuration blocked conventional web requests but did not stop WebRTC UDP. The implemented host APK therefore omits INTERNET permission and delegates networking to a separate same-signed APK. Current probes check denial of socket creation and absence of WebRTC network candidates, in addition to browser API restrictions. Adding INTERNET to the host would invalidate that boundary.

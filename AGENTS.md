@@ -34,7 +34,9 @@ Read [README.md](README.md), [the implementation plan](docs/android-first-plan.m
 7. **Reload replaces both runtimes.** Atomic catalog activation is confirmed after Node and frontend readiness. Failed/incomplete startup restores the previous pointer and returns the candidate to review. Native close/rollback remain available. Code rollback never reverses saved data.
 8. **Foreground delivery only.** Backgrounding closes runtimes/subscriptions and disconnects publishing. Reconnection catches up. Ready notifications open native review; the ready queue works without notification permission. Resuming does not silently re-enable live editing.
 
-Studio uses a separate session token for one newly paired phone and keeps only the last generated source in memory. Generated code must stay out of the desktop bundler's dependency resolution and execution paths. See [the protocol](docs/publisher-protocol.md) and README for configuration.
+Direct Studio sends Chat Completions through the signed helper to a user-configured private IPv4 endpoint. HTTP is enabled in the helper for this path. Keep the sub-app fetch path HTTPS-only and preserve the networkless host. Both generation paths share `packages/studio/contract.json`.
+
+Desktop Studio uses a separate session token for one newly paired phone and keeps only the last generated source in memory. Generated code must stay out of the desktop bundler's dependency resolution and execution paths. See [the protocol](docs/publisher-protocol.md) and README for configuration.
 
 ## Build and validation
 

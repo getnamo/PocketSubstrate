@@ -29,16 +29,56 @@ class HostController(private val activity: MainActivity) {
     var foreground = false; private set
     private var runtimeGeneration = 0
     private var liveSession = false
-    var studio by mutableStateOf<JSONObject?>(null); private set
-    fun generate(prompt: String, edit: String?) {
-        if (foreground && studio != null && prompt.isNotBlank() && prompt.length <= 2000)
-            publisher.generate(prompt.trim(), edit)
+    private val direct = DirectStudio(activity)
+    var endpoint by mutableStateOf(store.setting("endpoint").orEmpty()); private set
+    var model by mutableStateOf(store.setting("model").orEmpty()); private set
+    private var draft: JSONObject? = null
+    private var generation: Job? = null
+    private fun state(value: String) = JSONObject().put("state", value)
+    var studio by mutableStateOf(if (endpoint.isEmpty()) null else state("idle")); private set
+
+    fun configure(base: String, name: String) {
+        generation?.cancel()
+        generation = null
+        publisher.stop()
+        endpoint = base.trim().trimEnd('/')
+        model = name.trim()
+        store.setSetting("endpoint", endpoint)
+        store.setSetting("model", model)
+        draft = null
+        studio = if (endpoint.isEmpty()) null else state("idle")
+        notice = ""
+        if (endpoint.isEmpty() && foreground) publisher.start()
     }
-    fun cancelGeneration() = publisher.cancelGeneration()
+    fun generate(prompt: String, edit: String?) {
+        if (!foreground || studio == null || prompt.isBlank() || prompt.length > 2000 || generation?.isActive == true) return
+        if (endpoint.isEmpty()) return publisher.generate(prompt.trim(), edit)
+        if (edit != null && (draft == null || edit != studio?.optString("appId"))) return
+        val id = edit ?: "studio-" + java.util.UUID.randomUUID()
+        val prior = studio!!
+        fun update(value: String) = JSONObject(prior.toString()).put("state", value)
+        studio = update("generating")
+        generation = scope.launch {
+            try {
+                val source = direct.request(endpoint, model, prompt.trim(), if (edit != null) draft else null)
+                val app = store.stage(direct.pack(id, source), "direct-studio")
+                draft = source
+                studio = state("sent").put("appId", id).put("name", app.name)
+                onStaged(app)
+            } catch (e: CancellationException) {
+                if (generation == coroutineContext[Job]) studio = update("cancelled")
+            } catch (e: Exception) {
+                studio = update("failed").put("detail", e.message?.take(180) ?: "Generation failed")
+            }
+        }
+    }
+    fun cancelGeneration() {
+        if (endpoint.isEmpty()) publisher.cancelGeneration() else generation?.cancel()
+    }
     private val publisher = PublisherClient(activity, store, { envelope, owner ->
         val app = store.stage(envelope, owner)
         scope.launch { onStaged(app) }
-    }, { state -> scope.launch { studio = state } }, { text -> scope.launch { connection = text } })
+    }, { state -> scope.launch { if (endpoint.isEmpty()) studio = state } }, { text -> scope.launch { connection = text } })
     init {
         if (store.recoverIncomplete()) notice = "An interrupted activation was returned to review."
         refresh()
@@ -102,7 +142,7 @@ class HostController(private val activity: MainActivity) {
     fun setBan(name: String, blocked: Boolean) { val resume = runningId; stopRuntime(); store.setBan(name, blocked); refresh(); if (resume != null) launch(resume) }
     fun setLive(id: String, enabled: Boolean) { store.setLiveEdit(id, enabled); if (runningId == id) liveSession = enabled; refresh() }
     fun delete(id: String) { if (runningId == id) exitApp(); android.webkit.WebStorage.getInstance().deleteOrigin("https://$id.substrate.invalid"); store.delete(id); refresh() }
-    fun resume() { foreground = true; publisher.start(); val id = runningId; if (id != null) launch(id, false) }
+    fun resume() { foreground = true; if (endpoint.isEmpty()) publisher.start(); val id = runningId; if (id != null) launch(id, false) }
     fun pause() { foreground = false; stopRuntime(); liveSession = false; publisher.stop(); store.recoverIncomplete(); refresh() }
     fun close() { pause(); publisher.close(); scope.cancel() }
     private fun stopRuntime() { runtimeGeneration++; val old = runtime; runtime = null; old?.close() }

@@ -7,6 +7,8 @@ import android.os.ParcelFileDescriptor
 import dev.pocketsubstrate.ipc.*
 import kotlinx.coroutines.*
 import okhttp3.*
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
@@ -65,6 +67,40 @@ class NetworkService : Service() {
                 try { reply.result(fetchUrl(requestId, url, JSONArray(allowedOrigins)), "") }
                 catch (e: Exception) { runCatching { reply.result("", e.message ?: "Request failed") } }
                 finally { calls.remove(requestId); requests.remove(requestId) }
+            }
+            requests[requestId] = job
+            job.start()
+        }
+        override fun generate(requestId: String, base: String, body: String, reply: IReply) {
+            authorize()
+            val job = scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    val url = base.toHttpUrl()
+                    require(url.username.isEmpty() && url.password.isEmpty() && url.query == null &&
+                        url.fragment == null && url.encodedPath == "/v1")
+                    val octets = url.host.split('.').map { it.toIntOrNull() }
+                    require(octets.size == 4 && octets.all { it != null && it in 0..255 } &&
+                        (octets[0] == 10 || octets[0] == 192 && octets[1] == 168 ||
+                         octets[0] == 172 && octets[1]!! in 16..31)) { "Enter a private LAN IPv4 address ending in /v1" }
+                    val request = Request.Builder().url(url.newBuilder().addPathSegments("chat/completions").build())
+                        .post(body.toRequestBody("application/json".toMediaType())).build()
+                    val call = fetchClient.newBuilder().proxy(java.net.Proxy.NO_PROXY)
+                        .readTimeout(180, TimeUnit.SECONDS).callTimeout(180, TimeUnit.SECONDS).build().newCall(request)
+                    calls[requestId] = call
+                    ensureActive()
+                    call.execute().use { response ->
+                        check(response.isSuccessful) { "Model endpoint returned HTTP ${response.code}" }
+                        val data = response.peekBody(262145).bytes()
+                        require(data.size <= 262144) { "Model response too large" }
+                        val choice = JSONObject(data.toString(Charsets.UTF_8)).getJSONArray("choices").getJSONObject(0)
+                        check(choice.optString("finish_reason") == "stop") { "Incomplete model response" }
+                        val content = choice.getJSONObject("message").getString("content")
+                        require(content.length <= 96000) { "Try a smaller app" }
+                        reply.result(content, "")
+                    }
+                } catch (e: Exception) {
+                    runCatching { reply.result("", e.message?.take(160) ?: "Generation failed") }
+                } finally { calls.remove(requestId); requests.remove(requestId) }
             }
             requests[requestId] = job
             job.start()

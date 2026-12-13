@@ -13,9 +13,13 @@ import java.util.concurrent.TimeUnit
 
 class PublisherE2eTest {
     private fun await(condition: () -> Boolean) { val deadline = System.currentTimeMillis() + 25000; while (!condition()) { if (System.currentTimeMillis() > deadline) fail("E2E condition timed out"); Thread.sleep(100) } }
-    private fun studioRoundTrip(link: String) {
+    private fun studioRoundTrip(link: String, model: String? = null) {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { it.controller.unpair(); it.controller.pair(link) }
+            scenario.onActivity {
+                it.controller.unpair()
+                it.controller.configure(if (model == null) "" else link, model.orEmpty())
+                if (model == null) it.controller.pair(link)
+            }
             await { var ready = false; scenario.onActivity { ready = it.controller.studio != null }; ready }
             var id = ""
             for (expected in listOf(42, 43)) {
@@ -62,13 +66,14 @@ class PublisherE2eTest {
     }
     @Test fun publisherRoundTrip() {
         val args = InstrumentationRegistry.getArguments()
+        args.getString("directBase")?.let { return studioRoundTrip(it, args.getString("model")!!) }
         val link = args.getString("pairingLink"); assumeNotNull(link)
         if (args.getString("studio") == "true") return studioRoundTrip(link!!)
         val first = args.getString("firstRevision")!!; val second = args.getString("secondRevision")!!; val third = args.getString("thirdRevision")!!
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val host = activity.controller
-                host.exitApp(); host.unpair()
+                host.exitApp(); host.unpair(); host.configure("", "")
                 if (host.store.app("e2e-game") != null) host.delete("e2e-game")
                 host.pair(link!!)
             }

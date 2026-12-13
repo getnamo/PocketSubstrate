@@ -60,6 +60,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() { controller.pause(); super.onStop() }
     override fun onDestroy() { controller.close(); uiScope.cancel(); super.onDestroy() }
     @Composable private fun HostScreen(host: HostController) {
+        var base by remember { mutableStateOf(host.endpoint) }
+        var model by remember { mutableStateOf(host.model) }
         var prompt by remember { mutableStateOf("") }
         var edit by remember { mutableStateOf<String?>(null) }
         var tab by remember { mutableStateOf(if (intent.hasExtra("review")) "Ready" else "Apps") }
@@ -114,7 +116,7 @@ class MainActivity : ComponentActivity() {
                                                 OutlinedTextField(prompt, { prompt = it.take(2000) }, enabled = !busy,
                                                     label = { Text(if (edit == id) "What should change?" else "Describe a new app") },
                                                     minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())
-                                                Text("Your paired desktop sends this prompt and any draft you edit to its model endpoint.", style = MaterialTheme.typography.bodySmall)
+                                                Text(if (host.endpoint.isNotEmpty()) "Direct · ${host.model} at ${host.endpoint}" else "Your paired desktop sends this prompt and any draft you edit to its model endpoint.", style = MaterialTheme.typography.bodySmall)
                                                 if (busy) {
                                                     LinearProgressIndicator(Modifier.fillMaxWidth())
                                                     TextButton(onClick = host::cancelGeneration) { Text("Cancel generation") }
@@ -148,7 +150,18 @@ class MainActivity : ComponentActivity() {
                                 } }
                             }
                             "Connect" -> {
-                                Text("Build on your desktop. Try it here.", style = MaterialTheme.typography.headlineSmall)
+                                Text("Direct Studio", style = MaterialTheme.typography.headlineSmall)
+                                Text("Send prompts and draft source directly to a trusted LAN model. HTTP is unencrypted.")
+                                OutlinedTextField(base, { base = it }, singleLine = true, label = { Text("Base URL ending in /v1") })
+                                OutlinedTextField(model, { model = it }, singleLine = true, label = { Text("Model ID") })
+                                Button(enabled = base.trim().matches(Regex("""https?://[0-9.]+(:[0-9]+)?/v1/?""")) && model.isNotBlank(), onClick = {
+                                    host.configure(base, model); edit = null; tab = "Apps"
+                                }) { Text("Use LAN model") }
+                                HorizontalDivider()
+                                if (host.endpoint.isNotEmpty()) {
+                                    TextButton(onClick = { host.configure("", ""); edit = null }) { Text("Switch to desktop relay") }
+                                } else {
+                                Text("Desktop relay", style = MaterialTheme.typography.headlineSmall)
                                 Text(host.connection)
                                 Text("For app creation run npm run studio on your desktop. Once paired, open Apps to describe your idea.")
                                 Text("Run the publisher on the same Wi-Fi network, then scan its code or paste its pairing link. The code expires after five minutes.")
@@ -156,6 +169,7 @@ class MainActivity : ComponentActivity() {
                                 OutlinedTextField(pairing, { pairing = it }, label = { Text("Pairing link") }, modifier = Modifier.fillMaxWidth(), maxLines = 3)
                                 Row { Button(onClick = { host.pair(pairing); pairing = "" }, enabled = pairing.isNotBlank()) { Text("Pair") }; if (host.paired) TextButton(onClick = { host.unpair() }) { Text("Forget publisher") } }
                                 Text("Keep the host open to receive edits. New capabilities always return to review.", style = MaterialTheme.typography.bodySmall)
+                            }
                             }
                             "Settings" -> {
                                 Text("Capability bans", style = MaterialTheme.typography.headlineSmall)

@@ -20,6 +20,7 @@ android {
     }
     buildFeatures { compose = true; aidl = true; buildConfig = true }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
+    sourceSets["main"].assets.srcDir("../../packages/studio")
     sourceSets["main"].jniLibs.srcDir("../vendor/node/bin")
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }

@@ -251,7 +251,7 @@ class MainActivity : ComponentActivity() {
                             }
                             "Studio" -> {
                                 OutlinedButton(onClick={tab="Connect"},modifier=Modifier.fillMaxWidth()) {
-                                    Text(if(host.endpoint.isNotEmpty()) "LAN  ·  " + host.model + "   ›" else "Connection  ·  " + host.connection)
+                                    Text(if(host.endpoint.isNotEmpty()) "Direct  ·  " + host.model + "   ›" else "Connection  ·  " + host.connection)
                                 }
                                     val studio = host.studio
                                     if (studio == null) {
@@ -297,15 +297,47 @@ class MainActivity : ComponentActivity() {
                             }
                             "Connect" -> {
                                 Text("Direct Studio", style = MaterialTheme.typography.headlineSmall)
-                                Text("Send prompts and draft source directly to a trusted LAN model. HTTP is unencrypted.")
-                                OutlinedTextField(base, { base = it }, singleLine = true, label = { Text("Base URL ending in /v1") })
-                                OutlinedTextField(model, { model = it }, singleLine = true, label = { Text("Model ID") })
-                                Button(enabled = base.trim().matches(Regex("""https?://[0-9.]+(:[0-9]+)?/v1/?""")) && model.isNotBlank(), onClick = {
-                                    host.configure(base, model); edit = null; tab = "Studio"
-                                }) { Text("Use LAN model") }
+                                val url = base.trim().trimEnd('/')
+                                var key by remember(url) { mutableStateOf("") }
+                                var remove by remember(url, host.hasStudioKey) { mutableStateOf(false) }
+                                var saveError by remember(url, key) { mutableStateOf(false) }
+                                val saved = host.hasStudioKey && host.endpoint == url
+                                val keep = saved && !remove && key.isBlank()
+                                val validUrl = dev.pocketsubstrate.ipc.StudioEndpoint.valid(url, keep || key.isNotBlank())
+                                val validKey = dev.pocketsubstrate.ipc.StudioEndpoint.validKey(key.trim())
+                                Text("Choose a trusted OpenAI-compatible endpoint for prompts, source and test screenshots.")
+                                OutlinedTextField(base, { base = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                                    label = { Text("Base URL ending in /v1") }, isError = url.isNotBlank() && !validUrl)
+                                OutlinedTextField(model, { model = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Model ID") })
+                                OutlinedTextField(key, { key = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                                    label = { Text(if (saved && !remove) "Replace saved API key" else "API key (optional)") },
+                                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
+                                    isError = !validKey)
+                                if (saved && key.isBlank()) TextButton(onClick = { remove = !remove }) {
+                                    Text(if (remove) "Undo key removal" else "Remove saved key")
+                                }
+                                val guidance = when {
+                                    saveError -> "Could not save settings. Check device storage and try again."
+                                    !validKey -> "Enter the API key without spaces or a Bearer prefix."
+                                    !validUrl -> "Use HTTPS ending in /v1. Keyless HTTP is allowed only on private LAN IPv4 addresses."
+                                    keep -> "The encrypted key will be kept for this endpoint."
+                                    host.hasStudioKey && key.isBlank() -> "Saving will remove the previous key."
+                                    url.startsWith("http:") -> "HTTP is unencrypted. Use only on a trusted LAN."
+                                    else -> "Keys are encrypted on this device and only sent to this HTTPS endpoint."
+                                }
+                                Text(guidance, style = MaterialTheme.typography.bodySmall)
+                                Button(enabled = validUrl && validKey && model.isNotBlank(), onClick = {
+                                    try {
+                                        host.configure(base, model, if (keep) null else key.trim())
+                                        key = ""; edit = null; tab = "Studio"
+                                    } catch (_: Exception) { saveError = true }
+                                }) { Text("Use model") }
                                 HorizontalDivider()
                                 if (host.endpoint.isNotEmpty()) {
-                                    TextButton(onClick = { host.configure("", ""); edit = null }) { Text("Switch to desktop relay") }
+                                    TextButton(onClick = { host.configure("", ""); key = ""; edit = null }) {
+                                        Text(if (host.hasStudioKey) "Remove key and switch to desktop relay" else "Switch to desktop relay")
+                                    }
                                 } else {
                                 Text("Desktop relay", style = MaterialTheme.typography.headlineSmall)
                                 Text(host.connection)

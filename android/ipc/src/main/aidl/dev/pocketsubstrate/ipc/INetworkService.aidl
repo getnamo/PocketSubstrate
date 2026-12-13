@@ -9,4 +9,5 @@ oneway interface INetworkService {
     void fetch(String requestId, String url, String allowedOrigins, IReply reply);
     void cancelFetch(String requestId);
     void generate(String requestId, String base, String body, IReply reply);
+    void generateAuthenticated(String requestId, String base, String body, String apiKey, IReply reply);
 }

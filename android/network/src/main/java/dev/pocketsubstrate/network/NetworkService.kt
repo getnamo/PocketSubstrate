@@ -8,7 +8,6 @@ import dev.pocketsubstrate.ipc.*
 import kotlinx.coroutines.*
 import okhttp3.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
@@ -72,24 +71,22 @@ class NetworkService : Service() {
             job.start()
         }
         override fun generate(requestId: String, base: String, body: String, reply: IReply) {
+            generateAuthenticated(requestId, base, body, "", reply)
+        }
+        override fun generateAuthenticated(requestId: String, base: String, body: String, apiKey: String, reply: IReply) {
             authorize()
             val job = scope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    val url = base.toHttpUrl()
-                    require(url.username.isEmpty() && url.password.isEmpty() && url.query == null &&
-                        url.fragment == null && url.encodedPath == "/v1")
-                    val octets = url.host.split('.').map { it.toIntOrNull() }
-                    require(octets.size == 4 && octets.all { it != null && it in 0..255 } &&
-                        (octets[0] == 10 || octets[0] == 192 && octets[1] == 168 ||
-                         octets[0] == 172 && octets[1]!! in 16..31)) { "Enter a private LAN IPv4 address ending in /v1" }
-                    val request = Request.Builder().url(url.newBuilder().addPathSegments("chat/completions").build())
-                        .post(body.toRequestBody("application/json".toMediaType())).build()
+                    val request = studioRequest(base, body, apiKey)
                     val call = fetchClient.newBuilder().proxy(java.net.Proxy.NO_PROXY)
                         .readTimeout(180, TimeUnit.SECONDS).callTimeout(180, TimeUnit.SECONDS).build().newCall(request)
                     calls[requestId] = call
                     ensureActive()
                     call.execute().use { response ->
-                        check(response.isSuccessful) { "Model endpoint returned HTTP ${response.code}" }
+                        check(response.isSuccessful) {
+                            if (response.code in listOf(401, 403)) "Model access denied. Check the API key and model permissions."
+                            else "Model endpoint returned HTTP ${response.code}"
+                        }
                         if (response.body?.contentType()?.subtype == "event-stream") {
                             val input = response.body!!.source()
                             val content = StringBuilder()

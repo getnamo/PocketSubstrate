@@ -7,7 +7,7 @@ import dev.pocketsubstrate.sync.NetworkBridge
 import org.json.JSONArray
 import org.json.JSONObject
 
-class DirectStudio(private val context: Context) {
+class DirectStudio(private val context: Context, private val keyFor: (String) -> String = { "" }) {
     private val contract by lazy {
         context.assets.open("contract.json").bufferedReader().use { JSONObject(it.readText()) }
     }
@@ -49,8 +49,12 @@ class DirectStudio(private val context: Context) {
                                  limit: Int, stream: (String) -> Unit): JSONObject {
         val body = JSONObject().put("messages", messages).put("model", model)
             .put("response_format", JSONObject().put("type", "json_schema").put("json_schema", schema))
-            .put("stream", true).put("max_tokens", limit).put("chat_template_kwargs", JSONObject().put("enable_thinking", false))
-        return NetworkBridge.get(context).generate(base, body.toString(), stream)
+            .put("stream", true)
+        if (base == "https://api.openai.com/v1") body.put("max_completion_tokens", limit)
+        else body.put("max_tokens", limit)
+        if (base.startsWith("http://")) body.put("chat_template_kwargs", JSONObject().put("enable_thinking", false))
+        val key = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { keyFor(base) }
+        return NetworkBridge.get(context).generate(base, body.toString(), key, stream)
     }
 
     fun source(store: dev.pocketsubstrate.bundles.BundleStore, id: String, revision: String): JSONObject {

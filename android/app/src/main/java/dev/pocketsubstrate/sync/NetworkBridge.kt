@@ -41,18 +41,20 @@ class NetworkBridge private constructor(private val context: Context) {
             })
         } }
     }
-    suspend fun generate(base: String, body: String, stream: (String) -> Unit): JSONObject {
+    suspend fun generate(base: String, body: String, apiKey: String, stream: (String) -> Unit): JSONObject {
         require(body.length <= 180000) { "Draft too large" }
         val service = service()
         val id = UUID.randomUUID().toString()
         return withTimeout(185000) { suspendCancellableCoroutine { continuation ->
             continuation.invokeOnCancellation { runCatching { service.cancelFetch(id) } }
-            service.generate(id, base, body, object : Reply() {
+            val reply = object : Reply() {
                 override fun progress(chunk: String) { if (continuation.isActive) stream(chunk) }
                 override fun result(value: String, error: String) {
                     if (continuation.isActive) continuation.resumeWith(runCatching { check(error.isEmpty()) { error }; JSONObject(value) })
                 }
-            })
+            }
+            if (apiKey.isEmpty()) service.generate(id, base, body, reply)
+            else service.generateAuthenticated(id, base, body, apiKey, reply)
         } }
     }
     suspend fun fetch(url: String, origins: List<String>): JSONObject {

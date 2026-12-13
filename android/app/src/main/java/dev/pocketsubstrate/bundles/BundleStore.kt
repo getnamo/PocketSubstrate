@@ -133,6 +133,12 @@ class BundleStore private constructor(private val root: File) {
         return data.opt(key) ?: JSONObject.NULL
     }
     @Synchronized fun setting(key: String): String? = catalog.optString(key).ifEmpty { null }
+    @Synchronized fun setStudio(base: String, model: String, encryptedKey: String?) {
+        val previous = catalog
+        catalog = JSONObject(previous.toString()).put("endpoint", base).put("model", model)
+        if (encryptedKey == null) catalog.remove("studioKey") else catalog.put("studioKey", encryptedKey)
+        try { persist() } catch (e: Exception) { catalog = previous; throw e }
+    }
     @Synchronized fun setSetting(key: String, value: String?) { require(key != "apps" && key != "bans"); if (value == null) catalog.remove(key) else catalog.put(key, value); persist() }
     private fun prune(id: String) {
         val app = app(id) ?: return

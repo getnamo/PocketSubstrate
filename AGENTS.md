@@ -36,7 +36,7 @@ Read [README.md](README.md), [the implementation plan](docs/android-first-plan.m
 
 Direct Studio uses a private atomic queue and WorkManager to finish edits and answers after the activity closes. Keep the catalog shared across workers and screens. The application-scoped controller must release the activity and WebView on teardown.
 
-Direct Studio sends Chat Completions through the signed helper to a user-configured private IPv4 endpoint. HTTP is enabled in the helper for this path. Keep the sub-app fetch path HTTPS-only and preserve the networkless host. Both generation paths share `packages/studio/contract.json`.
+Direct Studio sends Chat Completions through the signed helper to a configured HTTPS endpoint or keyless private IPv4 LAN server. Keep endpoint checks in `StudioEndpoint`, encrypted credentials in the host and the Bearer header confined to Studio requests. Keep the sub-app fetch path HTTPS-only and preserve the networkless host. Both generation paths share `packages/studio/contract.json`.
 
 Desktop Studio uses a separate session token for one newly paired phone and keeps only the last generated source in memory. Generated code must stay out of the desktop bundler's dependency resolution and execution paths. See [the protocol](docs/publisher-protocol.md) and README for configuration.
 

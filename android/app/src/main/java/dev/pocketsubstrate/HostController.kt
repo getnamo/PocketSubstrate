@@ -43,7 +43,10 @@ class HostController private constructor(private val context: android.content.Co
     var foreground = false; private set
     private var runtimeGeneration = 0
     private var liveSession = false
-    private val direct = DirectStudio(context)
+    private val direct = DirectStudio(context) { base ->
+        store.setting("studioKey")?.let { StudioKey.decrypt(base, it) }.orEmpty()
+    }
+    var hasStudioKey by mutableStateOf(store.setting("studioKey") != null); private set
     var endpoint by mutableStateOf(store.setting("endpoint").orEmpty()); private set
     var model by mutableStateOf(store.setting("model").orEmpty()); private set
     class Task(val id: String, val title: String, val prompt: String, val kind: String, val key: String = java.util.UUID.randomUUID().toString()) {
@@ -114,15 +117,26 @@ class HostController private constructor(private val context: android.content.Co
     private fun state(value: String) = JSONObject().put("state", value)
     var studio by mutableStateOf(if (endpoint.isEmpty()) null else state("idle")); private set
 
-    fun configure(base: String, name: String) {
+    fun configure(base: String, name: String, apiKey: String? = null) {
+        val url = base.trim().trimEnd('/')
+        val encrypted = when {
+            url.isEmpty() -> null
+            apiKey == null && url == endpoint -> store.setting("studioKey")
+            apiKey.isNullOrBlank() -> null
+            else -> {
+                require(dev.pocketsubstrate.ipc.StudioEndpoint.validKey(apiKey))
+                StudioKey.encrypt(url, apiKey)
+            }
+        }
+        require(url.isEmpty() || dev.pocketsubstrate.ipc.StudioEndpoint.valid(url, encrypted != null))
+        store.setStudio(url, name.trim(), encrypted)
         tasks.filter { it.active }.forEach { it.status = "Cancelled" }
         generation?.cancel()
         saveQueue()
         publisher.stop()
-        endpoint = base.trim().trimEnd('/')
+        endpoint = url
         model = name.trim()
-        store.setSetting("endpoint", endpoint)
-        store.setSetting("model", model)
+        hasStudioKey = encrypted != null
         studio = if (endpoint.isEmpty()) null else state("idle")
         notice = ""
         if (endpoint.isEmpty() && foreground) publisher.start()

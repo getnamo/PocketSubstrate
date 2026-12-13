@@ -34,9 +34,14 @@ Open PocketSubstrate, select **Activity**, inspect an included example, choose i
 
 ## Create apps from your phone
 
-Install both updated APKs. For direct generation, open **Settings → Model & connection → Direct Studio**, enter a private IPv4 base URL such as `http://MODEL_HOST:PORT/v1` and the model ID reported by `GET /v1/models`. Tap **Use LAN model**. This saves the settings locally and pauses desktop publishing. In **Studio**, describe an app, choose **Create app**, then inspect its files and grants before launching. Tap the pencil to request changes. Use **Settings → Model & connection → Switch to desktop relay** to return to paired publishing.
+Install both updated APKs. Open **Settings → Model & connection → Direct Studio** and enter the base URL and model ID for an OpenAI-compatible Chat Completions endpoint with JSON Schema output.
 
-Direct mode uses an unauthenticated OpenAI-compatible Chat Completions endpoint with JSON Schema output. Use HTTP only on a trusted LAN. Prompts and the latest source for edits travel unencrypted over HTTP. Only the signed helper connects to the configured server. It rejects redirects and requires private IPv4 addresses. Generated apps still require per-origin HTTPS grants. Draft editing lasts for the current activity session, while installed apps and endpoint settings persist. Direct mode checks the bundle structure locally and tests JavaScript at launch.
+- For a trusted keyless LAN server, use `http://PRIVATE_IPV4:PORT/v1` and leave **API key** blank. HTTP sends prompts, source and test screenshots unencrypted.
+- For a hosted provider, use an HTTPS base such as `https://api.openai.com/v1`. Enter your own API key without the `Bearer` prefix if required. Check provider costs before enabling retries and screenshot testing.
+
+Tap **Use model** to save locally and pause desktop publishing. In **Studio**, describe an app, choose **Create app**, then inspect its files and grants before launching. Tap the pencil to request changes.
+
+Android Keystore protects the key used to encrypt the saved credential. The signed network helper adds the Bearer header only to HTTPS Studio requests and refuses redirects. Generated apps have separate per-origin HTTPS grants and cannot use this credential. Leave the replacement field blank to keep the saved key for the same endpoint, or select **Remove saved key** and save. Saving a different endpoint or switching to the desktop relay clears the previous key. For a distributed app, keep shared provider credentials on a backend.
 
 ### Ask about an installed Studio app or change it
 

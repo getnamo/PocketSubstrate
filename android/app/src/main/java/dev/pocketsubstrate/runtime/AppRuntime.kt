@@ -57,7 +57,13 @@ class AppRuntime(private val context: Context, private val store: BundleStore, v
             override fun onRenderProcessResponsive(view: WebView, renderer: WebViewRenderProcess?) {}
         })
         webView.webChromeClient = object : WebChromeClient() {
-            override fun onPermissionRequest(request: PermissionRequest) { request.deny() }
+            override fun onPermissionRequest(request: PermissionRequest) {
+                val allowed = !closed && request.origin.toString().trimEnd('/') == origin &&
+                    request.resources.contentEquals(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) &&
+                    context.checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                    runCatching { Policy.check(manifest, store.app(appId)!!.grants, store.bans(), "camera") }.isSuccess
+                if (allowed) request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) else request.deny()
+            }
             override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) { callback.invoke(origin, false, false) }
             override fun onConsoleMessage(message: ConsoleMessage): Boolean { diagnostic(message.message().take(2000)); return true }
         }
@@ -151,7 +157,7 @@ class AppRuntime(private val context: Context, private val store: BundleStore, v
     private fun asset(uri: Uri): WebResourceResponse {
         val headers = mapOf(
             "Content-Security-Policy" to "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; font-src 'self'; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'",
-            "Permissions-Policy" to "camera=(), microphone=(), geolocation=(), accelerometer=(), gyroscope=()",
+            "Permissions-Policy" to "camera=(self), microphone=(), geolocation=(), accelerometer=(), gyroscope=()",
             "Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff"
         )
         try {

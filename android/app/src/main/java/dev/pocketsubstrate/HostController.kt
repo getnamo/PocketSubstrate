@@ -72,6 +72,30 @@ class HostController(private val activity: MainActivity) {
             }
         }
     }
+    fun revise(app: AppRecord, prompt: String, ask: Boolean, cameraOnly: Boolean, done: (String, Boolean) -> Unit) {
+        if (generation?.isActive == true) return done("Another request is running.", false)
+        generation = scope.launch {
+            try {
+                val source = direct.source(store, app.id, app.active!!)
+                val result = when {
+                    cameraOnly -> {
+                        source.getJSONArray("capabilities").put(JSONObject().put("name", "camera")
+                            .put("reason", "Allow this app to use live camera video while open."))
+                        source
+                    }
+                    else -> direct.request(endpoint, model, prompt, source, ask)
+                }
+                if (ask) return@launch done(result.getString("answer"), false)
+                val staged = store.stageStudioEdit(app, direct.pack(app.id, result))
+                if (staged.pending == null) return@launch done("No changes returned.", false)
+                if (runningId == app.id) exitApp()
+                refresh()
+                done("", true)
+            } catch (e: Exception) {
+                done(if (e is CancellationException) "Cancelled" else e.message?.take(180) ?: "Request failed", false)
+            }
+        }
+    }
     fun cancelGeneration() {
         if (endpoint.isEmpty()) publisher.cancelGeneration() else generation?.cancel()
     }

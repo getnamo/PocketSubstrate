@@ -53,6 +53,7 @@ The same `substrate` API is provided to the web frontend and Node backend, excep
 | `motion.start()` / `motion.stop()` | `motion` | Accelerometer events, throttled to about 10 Hz; listen with `substrate.on('motion', callback)` |
 | `location.current()` | `location` | One foreground approximate fix; host Android permission must also be granted |
 | `network.fetch(url)` | `network` | HTTPS GET to a declared exact origin; returns `{status, body}`, maximum 16 KiB; redirects rechecked against the grant |
+| `navigator.mediaDevices.getUserMedia({video:true,audio:false})` | `camera` | Frontend only. Requires Android camera access, a reviewed app grant and no global ban. Use a muted inline video and stop tracks on exit. Microphone access is denied. |
 | `capabilities()` | none | Reports effective sub-app grants and global bans; OS permission can still prevent a call |
 
 For HTTPS access, declare `{"name":"network","reason":"Read the weather API","origins":["https://api.example.com"]}`. Wildcards, HTTP, credentials in URLs, and arbitrary sockets are unsupported. Expanding the origin list requires a new grant. Browser networking is disabled at the host's Android permission boundary. The separate signed helper performs authorized network calls.

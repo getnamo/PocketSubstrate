@@ -10,11 +10,11 @@
     "description": { "type": "string", "maxLength": 1000 },
     "frontend": { "const": "web/index.html" }, "backend": { "const": "backend/main.cjs" },
     "capabilities": {
-      "type": "array", "maxItems": 5,
+      "type": "array", "maxItems": 6,
       "items": {
         "type": "object", "required": ["name", "reason"],
         "properties": {
-          "name": { "enum": ["storage", "haptics", "motion", "location", "network"] },
+          "name": { "enum": ["storage", "haptics", "motion", "location", "network", "camera"] },
           "reason": { "type": "string", "minLength": 1, "maxLength": 300 },
           "origins": { "type": "array", "minItems": 1, "maxItems": 10, "uniqueItems": true, "items": { "type": "string", "pattern": "^https://[^/?#@]+$" } }
         },

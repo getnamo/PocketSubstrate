@@ -38,6 +38,12 @@ Install both updated APKs. For direct generation, open **Connect → Direct Stud
 
 Direct mode uses an unauthenticated OpenAI-compatible Chat Completions endpoint with JSON Schema output. Use HTTP only on a trusted LAN. Prompts and the latest source for edits travel unencrypted over HTTP. Only the signed helper connects to the configured server. It rejects redirects and requires private IPv4 addresses. Generated apps still require per-origin HTTPS grants. Draft editing lasts for the current activity session, while installed apps and endpoint settings persist. Direct mode checks the bundle structure locally and tests JavaScript at launch.
 
+### Ask about an installed Studio app or change it
+
+With Direct Studio configured, open **Manage → Ask or edit** or use **Ask or edit** while running a Studio app. To target a control, choose **Pick element** and tap the control. Check the displayed selector before submitting. **Ask** returns an answer. **Edit** stages a replacement for review, preserving the installed app ID and saved data. Review pending revisions before editing again. Both actions send the active Studio source and request to the configured model, including the selected element description when present. This works for Studio apps originally delivered by a desktop as well.
+
+For an older Studio app that already calls video-only getUserMedia, **Add camera request locally** stages a camera declaration without contacting the model. Inspect the revision, select camera and use **Allow host camera** to authorize Android access. A global camera ban overrides grants. Only grant camera to trusted code. If the app also has network access, it could send captured data to granted destinations.
+
 ### Optional desktop relay
 
 Desktop Studio is a desktop relay for a paired phone. It calls the configured model, validates the returned source and sends a bundle to Android over the existing TLS connection. The phone runs the generated code after you review it.

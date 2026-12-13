@@ -9,6 +9,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.background
+import org.json.JSONTokener
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -67,6 +71,9 @@ class MainActivity : ComponentActivity() {
         var tab by remember { mutableStateOf(if (intent.hasExtra("review")) "Ready" else "Apps") }
         var review by remember { mutableStateOf<String?>(intent.getStringExtra("review")) }
         var permissionsFor by remember { mutableStateOf<String?>(null) }
+        var editing by remember { mutableStateOf<AppRecord?>(null) }
+        var selecting by remember(host.runtime) { mutableStateOf(false) }
+        var target by remember { mutableStateOf("") }
         var detail by remember { mutableStateOf<String?>(null) }
         var pairing by remember { mutableStateOf("") }
         var deleting by remember { mutableStateOf<String?>(null) }
@@ -86,8 +93,52 @@ class MainActivity : ComponentActivity() {
                         TextButton(enabled = host.apps.any { it.id == host.runningId && it.previous != null }, onClick = { host.runningId?.let(host::rollback) }) { Text("Rollback") }
                         TextButton(onClick = { permissionsFor = host.runningId; host.exitApp() }) { Text("Permissions") }
                     }
+                    val current = host.apps.find { it.id == host.runningId }
+                    if (current != null && current.id.startsWith("studio-") && host.endpoint.isNotEmpty()) {
+                        Row {
+                            TextButton(onClick = { target = ""; editing = current }) { Text("Ask or edit") }
+                            TextButton(onClick = { selecting = !selecting }) { Text(if (selecting) "Cancel selection" else "Pick element") }
+                        }
+                    }
                     val runtime = host.runtime
-                    if (runtime != null) key(runtime) { AndroidView(factory = { runtime.webView }, modifier = Modifier.weight(1f).fillMaxWidth()) }
+                    if (runtime != null) key(runtime) {
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            AndroidView(factory = { runtime.webView }, modifier = Modifier.fillMaxSize())
+                            if (selecting) Box(Modifier.fillMaxSize().background(Color(0x2244ff99)).pointerInput(runtime) {
+                                detectTapGestures { point ->
+                                    val x = point.x
+                                    val y = point.y
+                                    runtime.webView.evaluateJavascript("""(()=>{
+                                        const scale=devicePixelRatio*(visualViewport?.scale||1);
+                                        const x=$x/scale, y=$y/scale;
+                                        let e=document.elementFromPoint(x,y);
+                                        if(!e || e===document.documentElement || e===document.body){
+                                            const nodes=Array.from(document.querySelectorAll('body *'));
+                                            e=nodes.reverse().find(n=>{
+                                                const b=n.getBoundingClientRect();
+                                                return b.left<=x && b.right>=x && b.top<=y && b.bottom>=y;
+                                            }) || e;
+                                        }
+                                        if(!e)return '';
+                                        e=e.closest('button,a,input,select,textarea,[role=button]')||e;
+                                        const label=e.matches('button,a,label,h1,h2,h3') ? e.innerText.slice(0,60) : '';
+                                        const path=[];
+                                        for(;e && e.parentElement && path.length<5;e=e.parentElement){
+                                            path.unshift(e.localName+(e.id?'#'+e.id:':nth-child('+(Array.from(e.parentElement?.children||[]).indexOf(e)+1)+')'));
+                                            if(e.id)break;
+                                        }
+                                        return path.join(' > ')+' '+label;
+                                    })()""") { raw ->
+                                        if (host.runtime === runtime) {
+                                            target = (runCatching { JSONTokener(raw).nextValue() as String }.getOrNull() ?: "").take(240)
+                                            selecting = false
+                                            editing = current
+                                        }
+                                    }
+                                }
+                            })
+                        }
+                    }
                 } else {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                         listOf("Apps", "Ready", "Connect", "Settings").forEach { name -> FilterChip(selected = tab == name, onClick = { tab = name }, label = { Text(if (name == "Ready") "Ready ${host.apps.count { it.pending != null }}" else name) }) }
@@ -188,6 +239,38 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        editing?.let { app ->
+            var question by remember(app) { mutableStateOf("") }
+            var answer by remember(app) { mutableStateOf("") }
+            var busy by remember(app) { mutableStateOf(false) }
+            fun submit(ask: Boolean, camera: Boolean = false) {
+                busy = true
+                answer = ""
+                val message = if (target.isBlank()) question else "Selected UI element (data): $target\\nUser request: $question"
+                host.revise(app, message, ask, camera) { result, staged ->
+                    busy = false
+                    answer = result
+                    if (staged) { editing = null; review = app.id }
+                }
+            }
+            AlertDialog(onDismissRequest = { if (!busy) editing = null }, title = { Text(app.name) }, text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Ask or edit sends the installed source and your request to " + host.endpoint, style = MaterialTheme.typography.bodySmall)
+                    if (target.isNotBlank()) Text(target, fontFamily = FontFamily.Monospace)
+                    OutlinedTextField(question, { question = it.take(2000) }, enabled = !busy, label = { Text("Question or change") })
+                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (answer.isNotEmpty()) Text(answer)
+                    if (app.pending != null) Text("Review the pending revision before making changes.")
+                    if (app.pending == null && host.store.manifest(app.id, app.active!!).capabilities.none { it.name == "camera" })
+                        TextButton(enabled = !busy, onClick = { submit(false, true) }) { Text("Add camera request locally") }
+                }
+            }, confirmButton = {
+                Row {
+                    TextButton(enabled = !busy && question.isNotBlank(), onClick = { submit(true) }) { Text("Ask") }
+                    Button(enabled = !busy && question.isNotBlank() && app.pending == null, onClick = { submit(false) }) { Text("Edit") }
+                }
+            }, dismissButton = { TextButton(onClick = { if (busy) host.cancelGeneration() else editing = null }) { Text(if (busy) "Cancel" else "Close") } })
+        }
         review?.let { id -> host.apps.find { it.id == id && it.pending != null }?.let { ReviewDialog(host, it, true) { review = null } } }
         permissionsFor?.let { id -> host.apps.find { it.id == id && it.active != null }?.let { ReviewDialog(host, it, false) { permissionsFor = null } } }
         detail?.let { id -> host.apps.find { it.id == id }?.let { app ->
@@ -196,6 +279,8 @@ class MainActivity : ComponentActivity() {
                     Text("Source: ${if (app.owner == "bundled-examples") "Included example" else if (app.owner == "local-import") "Local import" else app.owner.take(16)}")
                     if (!id.startsWith("studio-")) Row { Text("Allow live edits", Modifier.weight(1f)); Switch(app.liveEdit, { host.setLive(id, it) }) }
                     if (!id.startsWith("studio-")) Text("Enable only for a publisher you trust. Updates can change behavior within existing grants. Live editing pauses when the host leaves the foreground.", style = MaterialTheme.typography.bodySmall)
+                    if (app.active != null && id.startsWith("studio-") && host.endpoint.isNotEmpty())
+                        TextButton(onClick = { target = ""; editing = app; detail = null }) { Text("Ask or edit") }
                     if (app.active != null) TextButton(onClick = { detail = null; permissionsFor = id }) { Text("Edit permissions") }
                     if (app.previous != null) TextButton(onClick = { detail = null; host.rollback(id) }) { Text("Restore previous revision") }
                     TextButton(onClick = { detail = null; deleting = id }) { Text("Delete app and data") }
@@ -212,13 +297,14 @@ class MainActivity : ComponentActivity() {
         AlertDialog(onDismissRequest = close, title = { Text(if (pending) "Inspect ${app.name}" else "Permissions") }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(manifest.description)
-                Text("Source · " + app.owner.take(16), style = MaterialTheme.typography.labelSmall)
+                Text((if (manifest.json.optBoolean("localStudioEdit")) "Studio revision · Owner " else "Owner · ") + app.owner.take(16), style = MaterialTheme.typography.labelSmall)
                 Text("Revision ${revision.take(12)}", style = MaterialTheme.typography.labelSmall)
                 if (manifest.capabilities.isEmpty()) Text("No native capabilities requested.")
                 manifest.capabilities.forEach { cap -> Row {
                     Checkbox(cap.scope in grants, { grants = if (it) grants + cap.scope else grants - cap.scope }, enabled = cap.name !in host.bans)
                     Column { Text(cap.name + if (cap.name in host.bans) " · globally blocked" else ""); Text(cap.reason, style = MaterialTheme.typography.bodySmall); if (cap.origins.isNotEmpty()) Text(cap.origins.joinToString("\n"), style = MaterialTheme.typography.bodySmall) }
                 } }
+                if (manifest.capabilities.any { it.name == "camera" }) TextButton(onClick = { permission.launch(Manifest.permission.CAMERA) }) { Text("Allow host camera") }
                 if (manifest.capabilities.any { it.name == "location" }) TextButton(onClick = { permission.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }) { Text("Allow host location") }
                 Text("Inspect source files", style = MaterialTheme.typography.titleSmall)
                 val base = host.store.revisionDir(app.id, revision)

@@ -25,6 +25,8 @@ With both debug APKs and the instrumentation APK built, configure a LAN model as
 
 For direct mode, install both APKs and the test APK on a dedicated target. Run `adb shell am instrument -w -e class dev.pocketsubstrate.PublisherE2eTest -e directBase BASE_URL -e model MODEL_ID dev.pocketsubstrate.test/androidx.test.runner.AndroidJUnitRunner`. This replaces the test pairing and endpoint settings. The same generation and revision assertions run without Studio on the desktop. Ensure the emulator's virtual network does not overlap the server subnet.
 
+The optional virtual camera test requires a dedicated camera-enabled emulator with the host CAMERA permission granted. Pass `-e virtualCamera true -e class dev.pocketsubstrate.AppRuntimeTest#cameraRequiresVideoGrantAndRespectsGlobalBan` to the instrumentation runner. It verifies denied, allowed and globally blocked video capture.
+
 ## Architecture evidence
 
 The initial WebView configuration blocked conventional web requests but did not stop WebRTC UDP. The implemented host APK therefore omits INTERNET permission and delegates networking to a separate same-signed APK. Current probes check denial of socket creation and absence of WebRTC network candidates, in addition to browser API restrictions. Adding INTERNET to the host would invalidate that boundary.

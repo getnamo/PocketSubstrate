@@ -31,7 +31,7 @@ class BundleStore(context: Context) {
         val base = revisionDir(id, revision).canonicalFile
         return File(base, path).canonicalFile.also { require(it.path.startsWith(base.path + File.separator)) }
     }
-    @Synchronized fun stage(envelope: JSONObject, owner: String): AppRecord {
+    @Synchronized fun stage(envelope: JSONObject, owner: String, expectedId: String? = null): AppRecord {
         require(envelope.getInt("protocol") == 1 && envelope.getString("type") == "publish") { "Unsupported delivery" }
         val encoded = envelope.getString("payload")
         require(encoded.length <= 12 * 1024 * 1024) { "Bundle too large" }
@@ -41,6 +41,7 @@ class BundleStore(context: Context) {
         require(digest == envelope.getString("digest") && envelope.getString("deliveryId") == digest) { "Digest mismatch" }
         val body = JSONObject(payload.toString(Charsets.UTF_8))
         val manifest = Manifest.parse(body.getJSONObject("manifest"))
+        require(expectedId == null || expectedId == manifest.id)
         val existing = app(manifest.id)
         require(existing == null || existing.owner == owner) { "This app belongs to a different publisher" }
         if (existing?.active == digest || existing?.pending == digest) return existing
@@ -67,6 +68,13 @@ class BundleStore(context: Context) {
         json.put("name", manifest.name).put("pending", digest)
         all.put(manifest.id, json); persist(); prune(manifest.id)
         return record(json)
+    }
+    @Synchronized fun stageStudioEdit(base: AppRecord, envelope: JSONObject): AppRecord {
+        require(base.id.startsWith("studio-") && base.active != null && app(base.id) == base && base.pending == null) {
+            "Review any pending changes first, then reopen the editor."
+        }
+        // Only native Studio builds this envelope, fixing the ID to the selected app.
+        return stage(envelope, base.owner, base.id)
     }
     @Synchronized fun approve(id: String, grants: Set<String>, expectedRevision: String? = null): AppRecord {
         val json = catalog.getJSONObject("apps").getJSONObject(id)

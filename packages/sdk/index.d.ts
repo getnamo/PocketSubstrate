@@ -1,4 +1,4 @@
-export type Capability = 'storage' | 'haptics' | 'motion' | 'location' | 'network';
+export type Capability = 'storage' | 'haptics' | 'motion' | 'location' | 'network' | 'camera';
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export interface Substrate {
   call<T extends Json = Json>(method: string, params?: Record<string, Json>): Promise<T>;

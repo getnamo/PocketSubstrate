@@ -7,7 +7,7 @@ import java.security.MessageDigest
 
 fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 fun JSONArray.strings() = (0 until length()).map { getString(it) }
-val capabilityNames = setOf("storage", "haptics", "motion", "location", "network")
+val capabilityNames = setOf("storage", "haptics", "motion", "location", "network", "camera")
 data class Capability(val name: String, val reason: String, val origins: List<String> = emptyList()) {
     val scope: String get() = if (name == "network") "network:" + origins.sorted().joinToString(",") else name
 }
@@ -21,7 +21,7 @@ data class Manifest(val id: String, val name: String, val description: String, v
             require(name.isNotBlank() && name.length <= 80) { "Invalid app name" }
             require(json.getString("frontend") == "web/index.html" && json.getString("backend") == "backend/main.cjs") { "Invalid entry points" }
             val declared = json.getJSONArray("capabilities")
-            require(declared.length() <= 5)
+            require(declared.length() <= capabilityNames.size)
             val caps = (0 until declared.length()).map {
                 val cap = declared.getJSONObject(it)
                 val capName = cap.getString("name")

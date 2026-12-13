@@ -8,10 +8,10 @@ export function validateManifest(m) {
   if (m.schemaVersion !== 1 || m.apiVersion !== 1 || !/^[a-z][a-z0-9-]{2,47}$/.test(m.id)) throw new Error('Unsupported manifest or app ID');
   if (typeof m.name !== 'string' || !m.name.trim() || m.name.length > 80) throw new Error('Invalid app name');
   if (m.frontend !== 'web/index.html' || m.backend !== 'backend/main.cjs') throw new Error('Expected web/index.html and backend/main.cjs');
-  if (!Array.isArray(m.capabilities) || m.capabilities.length > 5) throw new Error('Invalid capabilities');
+  if (!Array.isArray(m.capabilities) || m.capabilities.length > 6) throw new Error('Invalid capabilities');
   const seen = new Set();
   for (const c of m.capabilities) {
-    if (!['storage', 'haptics', 'motion', 'location', 'network'].includes(c.name) || seen.has(c.name) || typeof c.reason !== 'string' || !c.reason || c.reason.length > 300) throw new Error('Invalid capability declaration');
+    if (!['storage', 'haptics', 'motion', 'location', 'network', 'camera'].includes(c.name) || seen.has(c.name) || typeof c.reason !== 'string' || !c.reason || c.reason.length > 300) throw new Error('Invalid capability declaration');
     seen.add(c.name);
     if (c.name === 'network' && (!Array.isArray(c.origins) || !c.origins.length || c.origins.length > 10 || c.origins.some(x => { try { const u = new URL(x); return u.protocol !== 'https:' || u.origin !== x || !!u.username || !!u.password; } catch { return true; } }))) throw new Error('Network origins must be exact HTTPS origins');
   }

@@ -32,6 +32,34 @@ class AppRuntimeTest {
         }
         waitUntil { var ready = false; var error = ""; scenario.onActivity { ready = it.controller.runtimeStatus.startsWith("Running"); error = it.controller.notice }; if (error.contains("failed", true)) fail(error); ready }
     }
+    @Test fun cameraRequiresVideoGrantAndRespectsGlobalBan() {
+        org.junit.Assume.assumeTrue(androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("virtualCamera") == "true")
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val id = "studio-camera-test"
+            scenario.onActivity {
+                val host = it.controller
+                if (host.store.app(id) != null) host.delete(id)
+                val source = JSONObject("""{"name":"Video","description":"Test camera","html":"<video muted></video>","css":"video{width:100%}","javascript":"void 0","backend":"module.exports={}","capabilities":[{"name":"camera","reason":"Video"}]}""")
+                host.store.stage(DirectStudio(it).pack(id, source), "direct-studio")
+                host.approve(id, emptySet())
+            }
+            fun probe(expected: String) {
+                waitUntil { var ready = false; scenario.onActivity { ready = it.controller.runtimeStatus.startsWith("Running") }; ready }
+                eval(scenario, """navigator.mediaDevices.getUserMedia({video:true,audio:false}).then(s=>{window.__video='yes';s.getTracks().forEach(t=>t.stop())}).catch(e=>window.__video=e.name)""")
+                waitUntil { eval(scenario, "window.__video !== undefined") == "true" }
+                assertEquals(expected, JSONTokener(eval(scenario, "window.__video")).nextValue())
+            }
+            try {
+                probe("NotAllowedError")
+                scenario.onActivity { it.controller.setGrants(id, setOf("camera")) }
+                probe("yes")
+                scenario.onActivity { it.controller.setBan("camera", true) }
+                probe("NotAllowedError")
+            } finally {
+                scenario.onActivity { it.controller.exitApp(); it.controller.setBan("camera", false); it.controller.delete(id) }
+            }
+        }
+    }
     @Test fun webCallsRealNodeAndBrokerAndDeniesUndeclaredCapabilities() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             openGame(scenario)

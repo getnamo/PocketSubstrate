@@ -1,7 +1,7 @@
 # PocketSubstrate
 An experimental Android substrate for agent-created apps: embedded Node.js backends, web frontends, native capability grants, and live edits from a desktop over Wi-Fi.
 
-The first pass implements M0–M4 of the [Android-first plan](docs/android-first-plan.md). It includes a native launcher and source/permission review, two example apps, transactional revisions and rollback, a desktop publisher, and foreground lifecycle recovery. Unreal, phone-driven generation, and llama.cpp are later work.
+The first pass implements M0–M4 of the [Android-first plan](docs/android-first-plan.md). It includes a native launcher and source/permission review, two example apps, transactional revisions and rollback, a desktop publisher, and foreground lifecycle recovery. Direct Studio adds phone-driven generation. Unreal and llama.cpp are later work.
 
 **Experimental runtime:** the pinned mobile Node 18.20.4 build is obsolete and requires a **4 KiB-page** Android device. This is a development prototype, not a production security release. Emulator checks pass; physical-phone acceptance remains pending. See [validation and limitations](docs/validation.md).
 
@@ -50,7 +50,9 @@ Tap a library row to launch. The four-corner icon hides the host toolbar and sys
 
 Direct Studio queues requests while you continue using your app. Open Activity from the toolbar or bottom navigation to watch live output, hide it, cancel work, read an answer, or review and launch a revision. Answers stream as text and generated code streams as raw structured output. Endpoints returning a single JSON response only show the final result. Enable ready notifications in Settings to receive system alerts.
 
-Requests run one at a time. When an edit is waiting for your review, requests for other apps and questions can proceed. Choosing a different connection cancels outstanding work. The queue and answers live in memory for the current activity session. Closing the activity or Android reclaiming the process can interrupt jobs. Staged bundles and installed apps persist.
+Requests run one at a time. When an edit is waiting for your review, requests for other apps and questions can proceed. Choosing a different connection cancels outstanding work. Direct Studio saves the queue, recent answers and review status in app-private storage. Android WorkManager runs the requests after you leave the app. Android may delay work under battery restrictions. Force-stopping the app suspends work until the next launch. An interrupted request can restart from the beginning, which can repeat a model call. Keep the model server reachable. Failed requests appear in Activity.
+
+Use **Activity → Clear history** to remove completed requests and answers. Pending reviews and active requests remain available. Deleting an app removes its associated requests. Desktop relay publishing still requires the foreground.
 
 ### Optional desktop relay
 

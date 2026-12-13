@@ -72,20 +72,29 @@ class PublisherE2eTest {
                     host.cancel(host.tasks.first())
                     assertEquals("Cancelled", host.tasks.first().status)
                 }
+                // Destroy the UI while WorkManager finishes an edit and a question.
+                scenario.moveToState(Lifecycle.State.DESTROYED)
                 await {
                     var done = false
-                    scenario.onActivity {
-                        val jobs = it.controller.tasks
+                    val instrumentation = InstrumentationRegistry.getInstrumentation()
+                    instrumentation.runOnMainSync {
+                        val host = HostController.get(instrumentation.targetContext)
+                        assertFalse(host.foreground)
+                        val jobs = host.tasks
                         done = jobs[1].status == "Answered" && jobs[2].status == "Awaiting review" && jobs[3].status == "Ready"
                     }
                     done
                 }
-                scenario.onActivity { it.controller.discard(id) }
+                ActivityScenario.launch(MainActivity::class.java).use { reopened ->
+                reopened.onActivity { it.controller.discard(id) }
                 await {
                     var ready = false
-                    scenario.onActivity { ready = it.controller.tasks[2].status == "Ready" }
+                    reopened.onActivity { ready = it.controller.tasks[2].status == "Ready" }
                     ready
                 }
+                reopened.onActivity { assertNotNull(it.controller.store.app(id)?.previous) }
+                }
+                return
             }
             scenario.onActivity { assertNotNull(it.controller.store.app(id)?.previous); it.controller.unpair() }
         }

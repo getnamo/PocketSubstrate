@@ -13,8 +13,22 @@ import dev.pocketsubstrate.sync.PublisherClient
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
-class HostController(private val activity: MainActivity) {
-    val store = BundleStore(activity)
+class HostController private constructor(private val context: android.content.Context) {
+    companion object {
+        private var shared: HostController? = null
+        @androidx.annotation.MainThread
+        fun get(context: android.content.Context): HostController =
+            shared ?: HostController(context.applicationContext).also { shared = it }
+    }
+    private var screen: MainActivity? = null
+    fun attach(owner: MainActivity) { screen = owner }
+    fun detach(owner: MainActivity) {
+        if (screen !== owner) return
+        exitApp()
+        screen = null
+        logs = emptyList()
+    }
+    val store = BundleStore(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     var apps by mutableStateOf(store.apps()); private set
     var bans by mutableStateOf(store.bans()); private set
@@ -29,10 +43,10 @@ class HostController(private val activity: MainActivity) {
     var foreground = false; private set
     private var runtimeGeneration = 0
     private var liveSession = false
-    private val direct = DirectStudio(activity)
+    private val direct = DirectStudio(context)
     var endpoint by mutableStateOf(store.setting("endpoint").orEmpty()); private set
     var model by mutableStateOf(store.setting("model").orEmpty()); private set
-    class Task(val id: String, val title: String, val prompt: String, val kind: String) {
+    class Task(val id: String, val title: String, val prompt: String, val kind: String, val key: String = java.util.UUID.randomUUID().toString()) {
         var status by mutableStateOf("Queued")
         var output by mutableStateOf("")
         var revision by mutableStateOf<String?>(null)
@@ -40,7 +54,58 @@ class HostController(private val activity: MainActivity) {
         val active get() = waiting || status == "Streaming"
     }
     val tasks = mutableStateListOf<Task>()
-    private var worker: Job? = null
+    private val scheduled = mutableSetOf<String>()
+    private val queueFile = android.util.AtomicFile(java.io.File(context.filesDir, "studio-queue.json"))
+
+    private fun saveQueue() {
+        val rows = org.json.JSONArray()
+        tasks.forEach { task ->
+            rows.put(JSONObject().put("key", task.key).put("id", task.id).put("title", task.title)
+                .put("prompt", task.prompt).put("kind", task.kind).put("status", task.status)
+                .put("output", if (task.active) "" else task.output).put("revision", task.revision))
+        }
+        val data = JSONObject().put("unread", unread).put("tasks", rows).toString().toByteArray()
+        val stream = queueFile.startWrite()
+        try {
+            stream.write(data)
+            queueFile.finishWrite(stream)
+        } catch (e: Exception) {
+            queueFile.failWrite(stream)
+            throw e
+        }
+    }
+
+    private fun restoreQueue() {
+        if (!queueFile.baseFile.exists()) return
+        val saved = JSONObject(queueFile.readFully().toString(Charsets.UTF_8))
+        val rows = saved.getJSONArray("tasks")
+        unread = saved.optInt("unread")
+        repeat(rows.length()) { i ->
+            val row = rows.getJSONObject(i)
+            val task = Task(row.getString("id"), row.getString("title"), row.getString("prompt"),
+                row.getString("kind"), row.getString("key"))
+            task.output = row.optString("output")
+            task.status = row.getString("status")
+            task.revision = row.optString("revision").ifEmpty { null }
+            if (task.status == "Streaming") {
+                val record = store.app(task.id)
+                // A bundle may have reached the catalog just before process death.
+                if (task.kind != "Ask" && record?.pending != null) {
+                    task.revision = record.pending
+                    task.status = "Ready"
+                    task.output = record.name
+                } else task.status = "Queued"
+            }
+            tasks.add(task)
+        }
+    }
+    fun markRead() {
+        if (unread > 0) { unread = 0; saveQueue() }
+    }
+    fun clearHistory() {
+        tasks.removeAll { !it.active && it.status != "Ready" }
+        saveQueue()
+    }
     private var current: Task? = null
     private var generation: Job? = null
     var unread by mutableIntStateOf(0)
@@ -52,6 +117,7 @@ class HostController(private val activity: MainActivity) {
     fun configure(base: String, name: String) {
         tasks.filter { it.active }.forEach { it.status = "Cancelled" }
         generation?.cancel()
+        saveQueue()
         publisher.stop()
         endpoint = base.trim().trimEnd('/')
         model = name.trim()
@@ -74,35 +140,56 @@ class HostController(private val activity: MainActivity) {
         val task = Task(app?.id ?: "studio-" + java.util.UUID.randomUUID(), app?.name ?: "New app", prompt.trim(), kind)
         tasks.add(0, task)
         tasks.filterNot { it.active }.drop(30).forEach { tasks.remove(it) }
+        saveQueue()
         pump()
     }
     fun cancel(task: Task) {
-        if (task == current) generation?.cancel() else if (task.waiting) task.status = "Cancelled"
+        if (!task.active) return
+        task.status = "Cancelled"
+        task.output = ""
+        saveQueue()
+        if (task == current) generation?.cancel()
     }
     fun cancelGeneration() {
         if (endpoint.isEmpty()) publisher.cancelGeneration() else current?.let(::cancel)
     }
     private fun pump() {
-        if (worker?.isCompleted == false || endpoint.isEmpty()) return
-        worker = scope.launch(start = CoroutineStart.LAZY) {
-            while (isActive) {
-                val task = tasks.asReversed().firstOrNull {
-                    if (!it.waiting) false
-                    else if (it.kind != "Ask" && (store.app(it.id)?.pending != null || (runningId == it.id && !runtimeStatus.startsWith("Running")))) {
-                        it.status = "Awaiting review"
-                        false
-                    } else true
-                } ?: break
-                current = task
-                generation = launch { process(task) }
-                generation!!.join()
-                current = null
-            }
+        if (endpoint.isEmpty()) return
+        for (task in tasks.asReversed().filter { it.waiting }) {
+            val blocked = task.kind != "Ask" && (store.app(task.id)?.pending != null ||
+                (runningId == task.id && !runtimeStatus.startsWith("Running")))
+            task.status = if (blocked) "Awaiting review" else "Queued"
+            if (!blocked && scheduled.add(task.key)) StudioWorker.schedule(context, task.key)
         }
-        worker!!.start()
+    }
+
+    internal suspend fun runTask(key: String) {
+        scheduled.remove(key)
+        val task = tasks.firstOrNull { it.key == key && it.waiting } ?: return
+        if (endpoint.isEmpty()) return
+        if (task.kind != "Ask" && (store.app(task.id)?.pending != null ||
+                (runningId == task.id && !runtimeStatus.startsWith("Running")))) {
+            task.status = "Awaiting review"
+            saveQueue()
+            return
+        }
+        current = task
+        try {
+            coroutineScope {
+                generation = launch(start = CoroutineStart.LAZY) { process(task) }
+                generation!!.join()
+            }
+        } finally {
+            current = null
+            generation = null
+            // WorkManager can stop a job when Android reclaims its execution slot.
+            if (task.status == "Streaming") { task.status = "Queued"; scheduled.add(key) }
+            saveQueue()
+        }
     }
     private suspend fun process(task: Task) {
         task.status = "Streaming"
+        saveQueue()
         val ask = task.kind == "Ask"
         val create = task.kind == "Create"
         if (create) studio = state("generating")
@@ -132,7 +219,6 @@ class HostController(private val activity: MainActivity) {
                 if (staged.pending != null) notifyReady(staged)
             }
         } catch (e: CancellationException) {
-            task.status = "Cancelled"
             task.output = ""
             if (create && endpoint.isNotEmpty()) studio = state("idle")
             return
@@ -142,31 +228,33 @@ class HostController(private val activity: MainActivity) {
             if (create) studio = state("failed").put("detail", task.output)
         }
         unread++
+        saveQueue()
         val summary = if (task.revision != null) task.output + " ready to review" else task.title + " · " + task.status
-        if (foreground) android.widget.Toast.makeText(activity, summary, android.widget.Toast.LENGTH_SHORT).show()
+        if (foreground) android.widget.Toast.makeText(context, summary, android.widget.Toast.LENGTH_SHORT).show()
         if (task.revision == null) notifyActivity(summary)
     }
     private fun notifyActivity(summary: String) {
-        val intent = Intent(activity, MainActivity::class.java).putExtra("activityFeed", true)
+        val intent = Intent(context, MainActivity::class.java).putExtra("activityFeed", true)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val pending = PendingIntent.getActivity(activity, 42, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val notification = NotificationCompat.Builder(activity, "ready").setSmallIcon(android.R.drawable.ic_menu_view)
+        val pending = PendingIntent.getActivity(context, 42, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val notification = NotificationCompat.Builder(context, "ready").setSmallIcon(android.R.drawable.ic_menu_view)
             .setContentTitle(summary).setContentText("Open Studio activity").setContentIntent(pending).setAutoCancel(true).build()
-        runCatching { NotificationManagerCompat.from(activity).notify(42, notification) }
+        runCatching { NotificationManagerCompat.from(context).notify(42, notification) }
     }
-    private val publisher = PublisherClient(activity, store, { envelope, owner ->
+    private val publisher = PublisherClient(context, store, { envelope, owner ->
         val app = store.stage(envelope, owner)
         scope.launch { onStaged(app) }
     }, { state -> scope.launch { if (endpoint.isEmpty()) studio = state } }, { text -> scope.launch { connection = text } })
     init {
+        restoreQueue()
         if (store.recoverIncomplete()) notice = "An interrupted activation was returned to review."
         refresh()
-        activity.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("ready", "Apps ready for review", NotificationManager.IMPORTANCE_DEFAULT))
+        context.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("ready", "Apps ready for review", NotificationManager.IMPORTANCE_DEFAULT))
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
                     for (name in listOf("touch-game", "field-marker")) if (store.app("sample-$name") == null) {
-                        val json = activity.assets.open("examples/$name.psub").bufferedReader().use { JSONObject(it.readText()) }
+                        val json = context.assets.open("examples/$name.psub").bufferedReader().use { JSONObject(it.readText()) }
                         store.stage(json, "bundled-examples")
                     }
                 }
@@ -177,10 +265,15 @@ class HostController(private val activity: MainActivity) {
     fun refresh() {
         apps = store.apps()
         bans = store.bans()
+        var changed = false
         tasks.filter { it.status == "Ready" }.forEach { task ->
             val record = apps.find { it.id == task.id }
-            if (record?.pending != task.revision) task.status = if (record?.active == task.revision) "Installed" else "Closed"
+            if (record?.pending != task.revision) {
+                task.status = if (record?.active == task.revision) "Installed" else "Closed"
+                changed = true
+            }
         }
+        if (changed) saveQueue()
         if (tasks.any { it.waiting }) pump()
     }
     private fun onStaged(staged: AppRecord) {
@@ -207,12 +300,13 @@ class HostController(private val activity: MainActivity) {
         stopRuntime()
         val app = store.app(id) ?: return
         val revision = app.active ?: return
+        notice = ""
         runningId = id; liveSession = allowLive && app.liveEdit
         if (!foreground) return
         val version = ++runtimeGeneration
         runtimeStatus = "Starting…"
         try {
-            val instance = AppRuntime(activity, store, id, revision,
+            val instance = AppRuntime(checkNotNull(screen), store, id, revision,
                 { if (version == runtimeGeneration) runtimeStatus = it },
                 { if (version == runtimeGeneration) { store.confirm(id); publisher.report("running", id, revision); refresh() } },
                 { error -> if (version == runtimeGeneration) {
@@ -228,17 +322,19 @@ class HostController(private val activity: MainActivity) {
     fun setGrants(id: String, grants: Set<String>) { val wasRunning = runningId == id; if (wasRunning) stopRuntime(); store.setGrants(id, grants); refresh(); if (wasRunning) launch(id) }
     fun setBan(name: String, blocked: Boolean) { val resume = runningId; stopRuntime(); store.setBan(name, blocked); refresh(); if (resume != null) launch(resume) }
     fun setLive(id: String, enabled: Boolean) { store.setLiveEdit(id, enabled); if (runningId == id) liveSession = enabled; refresh() }
-    fun delete(id: String) { if (runningId == id) exitApp(); android.webkit.WebStorage.getInstance().deleteOrigin("https://$id.substrate.invalid"); store.delete(id); refresh() }
+    fun delete(id: String) {
+        tasks.filter { it.id == id }.forEach { cancel(it); tasks.remove(it) }
+        saveQueue()
+        if (runningId == id) exitApp(); android.webkit.WebStorage.getInstance().deleteOrigin("https://$id.substrate.invalid"); store.delete(id); refresh() }
     fun resume() { foreground = true; if (endpoint.isEmpty()) publisher.start(); val id = runningId; if (id != null) launch(id, false) }
     fun pause() { foreground = false; stopRuntime(); liveSession = false; publisher.stop(); store.recoverIncomplete(); refresh() }
-    fun close() { scope.cancel(); pause(); publisher.close(); scope.cancel() }
     private fun stopRuntime() { runtimeGeneration++; val old = runtime; runtime = null; old?.close() }
     private fun notifyReady(app: AppRecord) {
-        if (!NotificationManagerCompat.from(activity).areNotificationsEnabled()) return
-        val intent = Intent(activity, MainActivity::class.java).putExtra("review", app.id)
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+        val intent = Intent(context, MainActivity::class.java).putExtra("review", app.id)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val pending = PendingIntent.getActivity(activity, app.id.hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val notification = NotificationCompat.Builder(activity, "ready").setSmallIcon(android.R.drawable.ic_menu_view).setContentTitle("${app.name} is ready").setContentText("Inspect the app and choose permissions before launch.").setContentIntent(pending).setAutoCancel(true).build()
-        runCatching { NotificationManagerCompat.from(activity).notify(app.id.hashCode(), notification) }
+        val pending = PendingIntent.getActivity(context, app.id.hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val notification = NotificationCompat.Builder(context, "ready").setSmallIcon(android.R.drawable.ic_menu_view).setContentTitle("${app.name} is ready").setContentText("Inspect the app and choose permissions before launch.").setContentIntent(pending).setAutoCancel(true).build()
+        runCatching { NotificationManagerCompat.from(context).notify(app.id.hashCode(), notification) }
     }
 }

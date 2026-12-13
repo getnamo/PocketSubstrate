@@ -57,7 +57,8 @@ class MainActivity : ComponentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        controller = HostController(this)
+        controller = HostController.get(this)
+        controller.attach(this)
         reviewRequest = intent.getStringExtra("review")
         setContent {
             MaterialTheme(colorScheme = pocketColors) { HostScreen(controller) }
@@ -73,7 +74,7 @@ class MainActivity : ComponentActivity() {
         reviewRequest = intent.getStringExtra("review")
     }
     override fun onStop() { controller.pause(); super.onStop() }
-    override fun onDestroy() { controller.close(); uiScope.cancel(); super.onDestroy() }
+    override fun onDestroy() { controller.detach(this); uiScope.cancel(); super.onDestroy() }
     @Composable private fun HostScreen(host: HostController) {
         var base by remember { mutableStateOf(host.endpoint) }
         var model by remember { mutableStateOf(host.model) }
@@ -224,13 +225,16 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             "Activity" -> {
-                                LaunchedEffect(host.unread) { host.unread=0 }
+                                LaunchedEffect(host.unread) { host.markRead() }
                                 if(pending.isNotEmpty()) Text("Ready for review",style=MaterialTheme.typography.titleMedium)
                                 pending.forEach { app ->
                                     AppRow(app,if(app.active==null) "Review new app" else "Review update", {review=app.id}, {detail=app.id})
                                 }
                                 if(host.tasks.isEmpty()) Text("Requests and answers from Direct Studio appear here.",color=muted)
-                                else Text("Recent requests",style=MaterialTheme.typography.titleMedium)
+                                else Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                                    Text("Recent requests",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+                                    TextButton(onClick=host::clearHistory) { Text("Clear history") }
+                                }
                                 WorkList(host) { review=it }
                             }
                             "Studio" -> {
@@ -322,7 +326,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         if(feed) {
-            LaunchedEffect(host.unread) { host.unread=0 }
+            LaunchedEffect(host.unread) { host.markRead() }
             AlertDialog(onDismissRequest={feed=false}, title={Text("Activity")}, text={
                 Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                     if(host.tasks.isEmpty()) Text("No recent requests")

@@ -32,6 +32,24 @@ class AppRuntimeTest {
         }
         waitUntil { var ready = false; var error = ""; scenario.onActivity { ready = it.controller.runtimeStatus.startsWith("Running"); error = it.controller.notice }; if (error.contains("failed", true)) fail(error); ready }
     }
+    @Test fun attachedWebViewResolvesViewportAndPercentageHeights() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openGame(scenario)
+            waitUntil { eval(scenario, "innerHeight > 0") == "true" }
+            val fillsViewport = eval(scenario, """(() => {
+                const root = document.createElement('div');
+                root.style.cssText = 'position:absolute;top:0;height:100vh;overflow:hidden';
+                const screen = root.appendChild(document.createElement('div'));
+                screen.style.height = '100%';
+                document.body.appendChild(root);
+                const height = screen.getBoundingClientRect().height;
+                root.remove();
+                return height > 0 && Math.abs(height - innerHeight) < 2;
+            })()""")
+            assertEquals("true", fillsViewport)
+            scenario.onActivity { it.controller.exitApp() }
+        }
+    }
     @Test fun cameraRequiresVideoGrantAndRespectsGlobalBan() {
         org.junit.Assume.assumeTrue(androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("virtualCamera") == "true")
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

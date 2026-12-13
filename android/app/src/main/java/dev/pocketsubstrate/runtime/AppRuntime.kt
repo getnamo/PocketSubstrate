@@ -36,7 +36,13 @@ class AppRuntime(private val context: Context, private val store: BundleStore, v
         node.send(JSONObject().put("type", "event").put("event", name).put("value", value))
     }
     private val node = NodeSession(context, scope, ::nodeMessage, ::fail)
-    val webView = WebView(context)
+    val webView = WebView(context).apply {
+        // AndroidView's default wrap-content height can collapse CSS vh and percentage heights.
+        layoutParams = android.view.ViewGroup.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT
+        )
+    }
     init {
         check(android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) == 4096L) { "This experimental Node runtime requires a 4 KB-page Android device" }
         check(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) { "Update Android System WebView to use PocketSubstrate" }

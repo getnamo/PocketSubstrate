@@ -87,6 +87,7 @@ class NetworkService : Service() {
                 try {
                     require(text.length <= 12 * 1024 * 1024 + 4096)
                     val json = JSONObject(text); require(json.getInt("protocol") == 1)
+                    if (json.optString("type") == "studio" && text.length <= 4096) events.studio(text)
                     if (json.getString("type") == "publish") {
                         val pipe = ParcelFileDescriptor.createPipe()
                         try { events.delivery(pipe[0], pairing.getString("fingerprint")) } finally { pipe[0].close() }

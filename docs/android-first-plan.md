@@ -55,7 +55,7 @@ Delivery runs in the foreground. Backgrounding closes runtimes and the connectio
 | M2: capabilities | Shared permission broker, grant/revoke, global bans, motion, HTTPS helper, foreground approximate location | Physical sensor/haptic/GPS behavior, OS permission revocation matrix, network cancellation/redirect integration matrix |
 | M3: publishing | CLI, pinned TLS pairing, authenticated push/reconnect, explicit live edit, scope review, rollback, optional diagnostics | Physical Wi-Fi latency/reconnection and sustained reload stress |
 | M4: first-pass polish | Ready queue/notifications, touch game, field notes, lifecycle handling, setup and authoring contract | Full physical-phone demo, notification/QR UX matrix, independent authoring exercise |
-| M5: phone-driven generation | Planned: prompt UI, remote-agent adapter, job status/cancel through the existing protocol | User creates/refines an app from the phone |
+| M5: phone-driven generation | Implemented Studio prompt, edit, status and cancel through a paired desktop model adapter | Physical phone acceptance and remote CLI repair loop remain open |
 | M6: local agent | Planned: llama.cpp, model management, tool loop, cancellation, resource limits | Offline agent produces a reviewed revision on target hardware |
 
 M0–M4 implementation is present. Their complete acceptance, especially M4's physical-phone gate, is **not yet established**. See [validation status](validation.md) for actual test evidence. M4 does not complete the entire originating issue.

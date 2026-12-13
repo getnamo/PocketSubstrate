@@ -36,6 +36,14 @@ The authenticated certificate fingerprint owns each delivered app ID. A differen
 
 Staging is separate from approval. New apps or expanded capabilities wait in native review. Opt-in live editing may activate a revision within existing grants only for the currently running foreground app/session. The native approval operation checks the reviewed revision digest atomically, so a later delivery cannot substitute different code under a stale review.
 
+## Studio sessions
+
+Run `npm run studio` for model-backed creation. This mode accepts a single freshly paired client token, held only until the desktop process exits. Saved file-publisher tokens cannot authorize generation. The server sends a protocol 1 `studio` event after hello and on each transition. States are `idle`, `generating`, `sent`, `failed` and `cancelled`. Optional fields include the latest draft's `appId`, `name` and an error `detail`.
+
+The native host sends `{"protocol":1,"type":"generate","prompt":"Build a timer"}` with an optional `edit` field containing the current draft ID. Omission creates a new ID. The server accepts one request at a time, up to 2,000 prompt characters and a three-minute timeout. A `cancel` message aborts the active HTTP request and suppresses late publication. A disconnect leaves the job running. Reconnect restores status and the last successful bundle. The desktop keeps only the last generated draft in memory and sends it with edit requests.
+
+The adapter expects a title, description, capability list and four source strings. It supplies fixed paths, a host SDK script tag and a server-generated ID. Generated code never runs on the desktop. The standard publish envelope carries the result to Android. A sent status indicates transmission only. Studio IDs always require native review even when grants are unchanged.
+
 ## Phone messages
 
 Phone status messages have `protocol: 1`, `type: "status"`, `appId`, `revision`, and `state`. Implemented states are `review-required`, `running`, and `failed`. `running` follows the Node and frontend readiness handshake. Delivery/validation failures currently appear in the host connection status; the protocol does not provide a durable delivery receipt or a complete remote error catalog.

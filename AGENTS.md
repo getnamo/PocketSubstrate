@@ -7,7 +7,7 @@ Read [README.md](README.md), [the implementation plan](docs/android-first-plan.m
 - Native Android substrate; Unreal is out of scope.
 - Sub-apps have embedded Node.js backends and web frontends. Embedded Node is required from M0; do not replace it with a WebView-only demo.
 - A desktop agent publishes changes over local Wi-Fi. Native APIs require per-sub-app grants, with host-wide capability bans.
-- M0–M4 cover the runtime, app lifecycle, capabilities, live publishing, examples, and ready/review flow. Phone-driven generation and llama.cpp remain M5/M6.
+- M0–M4 cover the runtime, app lifecycle, capabilities, live publishing, examples, and ready/review flow. M5 includes phone-driven generation via desktop Studio. Remote CLI testing and M6 llama.cpp integration remain future work.
 
 ## Repository map
 
@@ -33,6 +33,8 @@ Read [README.md](README.md), [the implementation plan](docs/android-first-plan.m
 6. **Delivery is not approval.** Content hashes identify immutable revisions; paired certificate fingerprints own app IDs. New capabilities/scopes return to review. Only explicit live editing within existing grants can activate while that app's foreground session is active. Identical active/pending deliveries are idempotent; there is no remote grant or activate command.
 7. **Reload replaces both runtimes.** Atomic catalog activation is confirmed after Node and frontend readiness. Failed/incomplete startup restores the previous pointer and returns the candidate to review. Native close/rollback remain available. Code rollback never reverses saved data.
 8. **Foreground delivery only.** Backgrounding closes runtimes/subscriptions and disconnects publishing. Reconnection catches up. Ready notifications open native review; the ready queue works without notification permission. Resuming does not silently re-enable live editing.
+
+Studio uses a separate session token for one newly paired phone and keeps only the last generated source in memory. Generated code must stay out of the desktop bundler's dependency resolution and execution paths. See [the protocol](docs/publisher-protocol.md) and README for configuration.
 
 ## Build and validation
 

@@ -53,12 +53,15 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (!intent.hasExtra("review")) return
         controller.exitApp()
         reviewRequest = intent.getStringExtra("review")
     }
     override fun onStop() { controller.pause(); super.onStop() }
     override fun onDestroy() { controller.close(); uiScope.cancel(); super.onDestroy() }
     @Composable private fun HostScreen(host: HostController) {
+        var prompt by remember { mutableStateOf("") }
+        var edit by remember { mutableStateOf<String?>(null) }
         var tab by remember { mutableStateOf(if (intent.hasExtra("review")) "Ready" else "Apps") }
         var review by remember { mutableStateOf<String?>(intent.getStringExtra("review")) }
         var permissionsFor by remember { mutableStateOf<String?>(null) }
@@ -78,7 +81,7 @@ class MainActivity : ComponentActivity() {
                 if (host.runningId != null) {
                     Text(host.runtimeStatus, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelMedium)
                     Row(Modifier.padding(horizontal = 8.dp)) {
-                        TextButton(onClick = { host.runningId?.let(host::rollback) }) { Text("Rollback") }
+                        TextButton(enabled = host.apps.any { it.id == host.runningId && it.previous != null }, onClick = { host.runningId?.let(host::rollback) }) { Text("Rollback") }
                         TextButton(onClick = { permissionsFor = host.runningId; host.exitApp() }) { Text("Permissions") }
                     }
                     val runtime = host.runtime
@@ -91,6 +94,48 @@ class MainActivity : ComponentActivity() {
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         when (tab) {
                             "Apps", "Ready" -> {
+                                if (tab == "Apps") {
+                                    val studio = host.studio
+                                    if (studio == null) {
+                                        OutlinedButton(onClick = { tab = "Connect" }) { Text("Connect to Studio to create apps") }
+                                    } else {
+                                        val state = studio.optString("state")
+                                        val id = studio.optString("appId")
+                                        val busy = state == "generating"
+                                        Card(Modifier.fillMaxWidth()) {
+                                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Text("Studio", style = MaterialTheme.typography.titleLarge)
+                                                if (id.isNotEmpty()) {
+                                                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                                        Switch(edit == id, { edit = if (it) id else null }, enabled = !busy)
+                                                        Text("Edit latest draft · " + studio.optString("name"), Modifier.padding(start = 8.dp))
+                                                    }
+                                                }
+                                                OutlinedTextField(prompt, { prompt = it.take(2000) }, enabled = !busy,
+                                                    label = { Text(if (edit == id) "What should change?" else "Describe a new app") },
+                                                    minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())
+                                                Text("Your paired desktop sends this prompt and any draft you edit to its model endpoint.", style = MaterialTheme.typography.bodySmall)
+                                                if (busy) {
+                                                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                                                    TextButton(onClick = host::cancelGeneration) { Text("Cancel generation") }
+                                                } else {
+                                                    Button(enabled = prompt.isNotBlank(), onClick = { host.generate(prompt, edit?.takeIf { it == id }) }) {
+                                                        Text(if (edit == id) "Update draft" else "Create app")
+                                                    }
+                                                    when (state) {
+                                                        "failed" -> Text(studio.optString("detail"), color = MaterialTheme.colorScheme.error)
+                                                        "cancelled" -> Text("Generation cancelled")
+                                                        "sent" -> {
+                                                            val draft = host.apps.find { it.id == id }
+                                                            if (draft?.pending != null) Button(onClick = { review = id }) { Text("Inspect " + studio.optString("name")) }
+                                                            else Text("Sent " + studio.optString("name") + " · Check Apps or Ready")
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                                 if (tab == "Apps") OutlinedButton(onClick = { importer.launch(arrayOf("*/*")) }) { Text("Import bundle") }
                                 val shown = host.apps.filter { if (tab == "Ready") it.pending != null else it.active != null }
                                 if (shown.isEmpty()) Text(if (tab == "Ready") "New apps will appear here for review." else "Start in Ready to inspect the included examples, or connect a desktop publisher.")
@@ -105,6 +150,7 @@ class MainActivity : ComponentActivity() {
                             "Connect" -> {
                                 Text("Build on your desktop. Try it here.", style = MaterialTheme.typography.headlineSmall)
                                 Text(host.connection)
+                                Text("For app creation run npm run studio on your desktop. Once paired, open Apps to describe your idea.")
                                 Text("Run the publisher on the same Wi-Fi network, then scan its code or paste its pairing link. The code expires after five minutes.")
                                 Button(onClick = { scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan your desktop publisher").setBeepEnabled(false)) }) { Text("Scan pairing QR") }
                                 OutlinedTextField(pairing, { pairing = it }, label = { Text("Pairing link") }, modifier = Modifier.fillMaxWidth(), maxLines = 3)
@@ -134,8 +180,8 @@ class MainActivity : ComponentActivity() {
             AlertDialog(onDismissRequest = { detail = null }, title = { Text(app.name) }, text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Source: ${if (app.owner == "bundled-examples") "Included example" else if (app.owner == "local-import") "Local import" else app.owner.take(16)}")
-                    Row { Text("Allow live edits", Modifier.weight(1f)); Switch(app.liveEdit, { host.setLive(id, it) }) }
-                    Text("Enable only for a publisher you trust. Updates can change behavior within existing grants. Live editing pauses when the host leaves the foreground.", style = MaterialTheme.typography.bodySmall)
+                    if (!id.startsWith("studio-")) Row { Text("Allow live edits", Modifier.weight(1f)); Switch(app.liveEdit, { host.setLive(id, it) }) }
+                    if (!id.startsWith("studio-")) Text("Enable only for a publisher you trust. Updates can change behavior within existing grants. Live editing pauses when the host leaves the foreground.", style = MaterialTheme.typography.bodySmall)
                     if (app.active != null) TextButton(onClick = { detail = null; permissionsFor = id }) { Text("Edit permissions") }
                     if (app.previous != null) TextButton(onClick = { detail = null; host.rollback(id) }) { Text("Restore previous revision") }
                     TextButton(onClick = { detail = null; deleting = id }) { Text("Delete app and data") }
@@ -152,6 +198,7 @@ class MainActivity : ComponentActivity() {
         AlertDialog(onDismissRequest = close, title = { Text(if (pending) "Inspect ${app.name}" else "Permissions") }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(manifest.description)
+                Text("Source · " + app.owner.take(16), style = MaterialTheme.typography.labelSmall)
                 Text("Revision ${revision.take(12)}", style = MaterialTheme.typography.labelSmall)
                 if (manifest.capabilities.isEmpty()) Text("No native capabilities requested.")
                 manifest.capabilities.forEach { cap -> Row {

@@ -42,6 +42,10 @@ export async function bundle(directory) {
   const backend = built.outputFiles[0].contents;
   if (backend.length > limits.backend) throw new Error('Bundled backend exceeds 128 KiB');
   files[manifest.backend] = Buffer.from(backend).toString('base64');
+  return envelope(manifest, files);
+}
+export function envelope(manifest, files) {
+  validateManifest(manifest);
   if (Object.keys(files).length > limits.files) throw new Error('Too many files');
   const payload = Buffer.from(JSON.stringify({ manifest, files }));
   if (payload.length > limits.bytes) throw new Error('Bundle exceeds 8 MiB');

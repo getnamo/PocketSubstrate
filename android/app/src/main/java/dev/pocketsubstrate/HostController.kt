@@ -29,10 +29,16 @@ class HostController(private val activity: MainActivity) {
     var foreground = false; private set
     private var runtimeGeneration = 0
     private var liveSession = false
+    var studio by mutableStateOf<JSONObject?>(null); private set
+    fun generate(prompt: String, edit: String?) {
+        if (foreground && studio != null && prompt.isNotBlank() && prompt.length <= 2000)
+            publisher.generate(prompt.trim(), edit)
+    }
+    fun cancelGeneration() = publisher.cancelGeneration()
     private val publisher = PublisherClient(activity, store, { envelope, owner ->
         val app = store.stage(envelope, owner)
         scope.launch { onStaged(app) }
-    }, { text -> scope.launch { connection = text } })
+    }, { state -> scope.launch { studio = state } }, { text -> scope.launch { connection = text } })
     init {
         if (store.recoverIncomplete()) notice = "An interrupted activation was returned to review."
         refresh()
@@ -58,7 +64,7 @@ class HostController(private val activity: MainActivity) {
         val pending = app.pending ?: return
         if (previousPending == pending) return
         val capabilities = store.manifest(app.id, pending).capabilities
-        val mayReload = foreground && liveSession && runningId == app.id && app.liveEdit && capabilities.all { it.scope in app.grants && it.name !in store.bans() }
+        val mayReload = !app.id.startsWith("studio-") && foreground && liveSession && runningId == app.id && app.liveEdit && capabilities.all { it.scope in app.grants && it.name !in store.bans() }
         if (mayReload) approve(app.id, app.grants.intersect(capabilities.map { it.scope }.toSet()), pending)
         else { notice = "${app.name} is ready to inspect."; publisher.report("review-required", app.id, pending); notifyReady(app) }
     }
@@ -91,7 +97,7 @@ class HostController(private val activity: MainActivity) {
         } catch (e: Exception) { stopRuntime(); store.recoverIncomplete(); runningId = null; notice = e.message ?: "Runtime unavailable"; refresh() }
     }
     fun exitApp() { stopRuntime(); runningId = null; liveSession = false; store.recoverIncomplete(); refresh() }
-    fun rollback(id: String) { try { stopRuntime(); store.rollback(id); refresh(); launch(id) } catch (e: Exception) { notice = e.message ?: "Rollback unavailable" } }
+    fun rollback(id: String) { try { store.rollback(id); stopRuntime(); refresh(); launch(id) } catch (e: Exception) { notice = e.message ?: "Rollback unavailable" } }
     fun setGrants(id: String, grants: Set<String>) { val wasRunning = runningId == id; if (wasRunning) stopRuntime(); store.setGrants(id, grants); refresh(); if (wasRunning) launch(id) }
     fun setBan(name: String, blocked: Boolean) { val resume = runningId; stopRuntime(); store.setBan(name, blocked); refresh(); if (resume != null) launch(resume) }
     fun setLive(id: String, enabled: Boolean) { store.setLiveEdit(id, enabled); if (runningId == id) liveSession = enabled; refresh() }

@@ -13,9 +13,57 @@ import java.util.concurrent.TimeUnit
 
 class PublisherE2eTest {
     private fun await(condition: () -> Boolean) { val deadline = System.currentTimeMillis() + 25000; while (!condition()) { if (System.currentTimeMillis() > deadline) fail("E2E condition timed out"); Thread.sleep(100) } }
+    private fun studioRoundTrip(link: String) {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { it.controller.unpair(); it.controller.pair(link) }
+            await { var ready = false; scenario.onActivity { ready = it.controller.studio != null }; ready }
+            var id = ""
+            for (expected in listOf(42, 43)) {
+                scenario.onActivity { it.controller.generate(
+                    "Make a tiny app named Answer. Export module.exports = { async answer() { return $expected } }. " +
+                    "On load call substrate.backend.call('answer') and display the result in a div with id result. No permissions. Keep it minimal.",
+                    id.ifEmpty { null }) }
+                val deadline = System.currentTimeMillis() + 190000
+                while (true) {
+                    var received = false
+                    scenario.onActivity {
+                        val host = it.controller
+                        val state = host.studio
+                        assertNotEquals(state?.optString("detail"), "failed", state?.optString("state"))
+                        val appId = state?.optString("appId").orEmpty()
+                        val pending = host.store.app(appId)?.pending
+                        if (pending != null && state?.optString("state") == "sent") {
+                            if (id.isNotEmpty()) assertEquals(id, appId)
+                            id = appId
+                            host.approve(id, emptySet(), pending)
+                            received = true
+                        }
+                    }
+                    if (received) break
+                    assertTrue("Delivery timeout", System.currentTimeMillis() < deadline)
+                    Thread.sleep(200)
+                }
+                await { var ready = false; scenario.onActivity { ready = it.controller.runtimeStatus.startsWith("Running") }; ready }
+                await {
+                    val value = CompletableFuture<String>()
+                    scenario.onActivity { it.controller.runtime!!.webView.evaluateJavascript("document.getElementById('result')?.textContent") { text -> value.complete(text) } }
+                    value.get(5, TimeUnit.SECONDS).contains(expected.toString())
+                }
+                scenario.onActivity { it.controller.runtime!!.webView.evaluateJavascript("substrate.backend.call('answer').then(x => window.__answer = x)", null) }
+                await {
+                    val value = CompletableFuture<String>()
+                    scenario.onActivity { it.controller.runtime!!.webView.evaluateJavascript("window.__answer") { text -> value.complete(text) } }
+                    value.get(5, TimeUnit.SECONDS) == expected.toString()
+                }
+                scenario.onActivity { it.controller.exitApp() }
+            }
+            scenario.onActivity { assertNotNull(it.controller.store.app(id)?.previous); it.controller.unpair() }
+        }
+    }
     @Test fun publisherRoundTrip() {
         val args = InstrumentationRegistry.getArguments()
         val link = args.getString("pairingLink"); assumeNotNull(link)
+        if (args.getString("studio") == "true") return studioRoundTrip(link!!)
         val first = args.getString("firstRevision")!!; val second = args.getString("secondRevision")!!; val third = args.getString("thirdRevision")!!
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->

@@ -32,6 +32,29 @@ On Windows use `gradlew.bat` instead of `./gradlew`. The wrapper downloads pinne
 
 Open PocketSubstrate, select **Ready**, inspect an included example, choose its capabilities, and launch. Orbit Tap uses Node for scoring and saved best scores. Field Notes demonstrates app storage and optional approximate location. Android location permission and the sub-app grant are separate decisions.
 
+## Create apps from your phone
+
+Install both updated APKs. Studio is a desktop relay for a paired phone. It calls the configured model, validates the returned source and sends a bundle to Android over the existing TLS connection. The phone runs the generated code after you review it.
+
+For an OpenAI-compatible LAN server, choose its model ID from `GET /v1/models`. Set the base URL ending in `/v1` and run these commands from the root in PowerShell, replacing the placeholders.
+
+```powershell
+$env:OPENAI_BASE_URL = 'http://MODEL_HOST:PORT/v1'
+$env:OPENAI_MODEL = 'MODEL_ID'
+npm run studio -- --host DESKTOP_LAN_IP
+```
+
+The desktop address must be reachable from the phone. The model address must be reachable from the desktop. The LAN adapter uses Chat Completions with JSON Schema output. Use HTTP only on a trusted network since prompts and draft source travel in cleartext on that leg. An optional `STUDIO_API_KEY` is sent to the configured server.
+
+For hosted OpenAI, leave `OPENAI_BASE_URL` unset and supply `OPENAI_API_KEY` and `OPENAI_MODEL` in the desktop environment. Choose a Responses model with [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs). The hosted key stays on the desktop and is never forwarded to a custom endpoint.
+
+1. Pair in **Connect** using the QR code or link. Studio accepts only the phone paired for this run. Restarting Studio requires pairing again.
+2. In **Apps**, describe a small app and select **Create app**. You can cancel an in-progress request. Return to the foreground to catch up after a disconnect.
+3. Inspect the generated files and capability requests, then launch to test on Android. All Studio revisions require review.
+4. Close the app, enable **Edit latest draft**, replace the prompt with feedback, and choose **Update draft**. Leave the switch off to start a separate app.
+
+Studio holds one latest draft in desktop memory. Editing sends that source and your prompt to the model, including when the draft was discarded or rolled back on the phone. Starting another successful creation replaces the editable draft. Installed apps retain their own copies on the phone. The desktop parses generated JS without executing it. Remote CLI testing and automated repairs are future work.
+
 ## Publish changes over Wi-Fi
 
 Run from the root, with desktop and phone on the same reachable network:

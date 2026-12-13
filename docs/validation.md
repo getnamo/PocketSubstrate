@@ -19,6 +19,10 @@ Successful publisher runs observed **1.34–1.40 seconds** from sending a small 
 
 Instrumentation and the dedicated publisher driver mutate test apps, grants, and pairing on the target; use a dedicated test device/emulator. Physical-phone testing has not been completed.
 
+## Studio verification
+
+With both debug APKs and the instrumentation APK built, configure a LAN model as described in README and run `npm run test:emulator-e2e -- --studio` on a dedicated emulator. This sends two real generation prompts and replaces the test pairing. The test checks that the generated app displays the expected value, that the backend answers RPC, and that an edit preserves app identity and revision history. Model output can vary. The hosted Responses adapter uses a simulated response in desktop tests.
+
 ## Architecture evidence
 
 The initial WebView configuration blocked conventional web requests but did not stop WebRTC UDP. The implemented host APK therefore omits INTERNET permission and delegates networking to a separate same-signed APK. Current probes check denial of socket creation and absence of WebRTC network candidates, in addition to browser API restrictions. Adding INTERNET to the host would invalidate that boundary.
@@ -36,4 +40,4 @@ Node uses an isolated Android service with a distinct UID per session. Direct ac
 - **Data:** code rollback preserves current saved data. There are no data snapshots or migration reversals. Deleting an app removes its supported storage, revisions, and grants.
 - **Credential administration:** Forget publisher removes the phone's credential. Desktop tokens persist as hashes in the selected publisher identity directory. A dedicated per-client revocation UI and key-rotation/migration flow are not included.
 
-M0–M4 functionality is implemented, but the original physical-phone acceptance gate remains open. Phone-driven prompting (M5), local llama.cpp generation (M6), and Unreal integration are outside this implementation.
+M0–M4 functionality is implemented, but the original physical-phone acceptance gate remains open. Studio adds phone-driven prompting (M5). Local llama.cpp generation (M6) and Unreal integration remain outside this implementation.

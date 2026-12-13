@@ -1,9 +1,18 @@
 package dev.pocketsubstrate
 
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import android.Manifest
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -29,6 +38,7 @@ import kotlinx.coroutines.*
 
 class MainActivity : ComponentActivity() {
     lateinit var controller: HostController; private set
+    private var feed by mutableStateOf(false)
     private var reviewRequest by mutableStateOf<String?>(null)
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -50,13 +60,14 @@ class MainActivity : ComponentActivity() {
         controller = HostController(this)
         reviewRequest = intent.getStringExtra("review")
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xffbde99b), background = Color(0xff10231f), surface = Color(0xff19342d), secondary = Color(0xff9bcdb7))) { HostScreen(controller) }
+            MaterialTheme(colorScheme = pocketColors) { HostScreen(controller) }
         }
     }
     override fun onStart() { super.onStart(); controller.resume() }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.hasExtra("activityFeed")) { feed=true; return }
         if (!intent.hasExtra("review")) return
         controller.exitApp()
         reviewRequest = intent.getStringExtra("review")
@@ -68,7 +79,7 @@ class MainActivity : ComponentActivity() {
         var model by remember { mutableStateOf(host.model) }
         var prompt by remember { mutableStateOf("") }
         var edit by remember { mutableStateOf<String?>(null) }
-        var tab by remember { mutableStateOf(if (intent.hasExtra("review")) "Ready" else "Apps") }
+        var tab by remember { mutableStateOf(if (intent.hasExtra("review") || intent.hasExtra("activityFeed")) "Activity" else "Apps") }
         var review by remember { mutableStateOf<String?>(intent.getStringExtra("review")) }
         var permissionsFor by remember { mutableStateOf<String?>(null) }
         var editing by remember { mutableStateOf<AppRecord?>(null) }
@@ -78,26 +89,62 @@ class MainActivity : ComponentActivity() {
         var pairing by remember { mutableStateOf("") }
         var deleting by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(reviewRequest) {
-            reviewRequest?.let { tab = "Ready"; review = it; reviewRequest = null }
+            reviewRequest?.let { tab = "Activity"; review = it; reviewRequest = null }
         }
-        BackHandler(host.runningId != null) { host.exitApp() }
+        var fullscreen by remember(host.runningId) { mutableStateOf(false) }
+        if (fullscreen) DisposableEffect(window) {
+            val bars = WindowCompat.getInsetsController(window, window.decorView)
+            val previous = bars.systemBarsBehavior
+            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(WindowInsetsCompat.Type.systemBars())
+            onDispose {
+                bars.show(WindowInsetsCompat.Type.systemBars())
+                bars.systemBarsBehavior = previous
+            }
+        }
+        BackHandler(host.runningId == null && tab != "Apps") { tab=if(tab=="Connect") "Studio" else "Apps" }
+        BackHandler(host.runningId != null) {
+            when {
+                fullscreen -> fullscreen = false
+                selecting -> selecting = false
+                else -> host.exitApp()
+            }
+        }
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(Modifier.weight(1f)) { Text("POCKET SUBSTRATE", style = MaterialTheme.typography.labelSmall); Text(if (host.runningId == null) "Your ideas, running." else host.apps.find { it.id == host.runningId }?.name ?: "App", style = MaterialTheme.typography.titleLarge) }
-                    if (host.runningId != null) TextButton(onClick = { host.exitApp() }) { Text("Close app") }
-                }
+            Column(Modifier.fillMaxSize().windowInsetsPadding(if (fullscreen) WindowInsets.ime else WindowInsets.safeDrawing)) {
                 if (host.runningId != null) {
-                    Text(host.runtimeStatus, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelMedium)
-                    Row(Modifier.padding(horizontal = 8.dp)) {
-                        TextButton(enabled = host.apps.any { it.id == host.runningId && it.previous != null }, onClick = { host.runningId?.let(host::rollback) }) { Text("Rollback") }
-                        TextButton(onClick = { permissionsFor = host.runningId; host.exitApp() }) { Text("Permissions") }
-                    }
                     val current = host.apps.find { it.id == host.runningId }
-                    if (current != null && current.id.startsWith("studio-") && host.endpoint.isNotEmpty()) {
-                        Row {
-                            TextButton(onClick = { target = ""; editing = current }) { Text("Ask or edit") }
-                            TextButton(onClick = { selecting = !selecting }) { Text(if (selecting) "Cancel selection" else "Pick element") }
+                    if (!fullscreen) {
+                        var menu by remember { mutableStateOf(false) }
+                        Row(Modifier.fillMaxWidth().padding(horizontal=4.dp), verticalAlignment=Alignment.CenterVertically) {
+                            Tool("Close app") { host.exitApp() }
+                            Column(Modifier.weight(1f)) {
+                                Text(if (selecting) "Tap a control" else current?.name ?: "App", maxLines=1, overflow=TextOverflow.Ellipsis, fontWeight=FontWeight.SemiBold)
+                                if (!host.runtimeStatus.startsWith("Running")) Text(host.runtimeStatus, style=MaterialTheme.typography.labelSmall)
+                            }
+                            if (selecting) TextButton(onClick={selecting=false}) { Text("Cancel") }
+                            else {
+                                if (current != null && current.id.startsWith("studio-") && host.endpoint.isNotEmpty()) {
+                                    Tool("Edit") { target=""; editing=current }
+                                }
+                                Tool("Fullscreen") {
+                                    fullscreen=true
+                                    android.widget.Toast.makeText(this@MainActivity, "Use Back to exit fullscreen", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                                Box {
+                                    Tool("Manage") { menu=true }
+                                    DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
+                                        if (current?.id?.startsWith("studio-")==true && host.endpoint.isNotEmpty())
+                                            DropdownMenuItem(text={Text("Pick element")},onClick={menu=false; selecting=true})
+                                        DropdownMenuItem(text={Text("Activity")},onClick={menu=false; feed=true})
+                                        DropdownMenuItem(text={Text("Permissions")},onClick={menu=false; permissionsFor=host.runningId; host.exitApp()})
+                                        if(current?.previous!=null) DropdownMenuItem(text={Text("Rollback")},onClick={menu=false; host.rollback(current.id)})
+                                    }
+                                }
+                            }
+                        }
+                        if(host.pendingCount>0 || host.unread>0) TextButton(onClick={feed=true},modifier=Modifier.fillMaxWidth()) {
+                            Text(listOfNotNull("Activity", if(host.pendingCount>0) "${host.pendingCount} pending" else null, if(host.unread>0) "${host.unread} new" else null).joinToString("   ·   "))
                         }
                     }
                     val runtime = host.runtime
@@ -140,25 +187,67 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 } else {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        listOf("Apps", "Ready", "Connect", "Settings").forEach { name -> FilterChip(selected = tab == name, onClick = { tab = name }, label = { Text(if (name == "Ready") "Ready ${host.apps.count { it.pending != null }}" else name) }) }
+                    val pending = host.apps.filter { it.pending != null }
+                    Row(Modifier.fillMaxWidth().padding(start=20.dp,end=10.dp,top=14.dp,bottom=8.dp),verticalAlignment=Alignment.CenterVertically) {
+                        if(tab=="Connect") Tool("Back") { tab="Studio" }
+                        Column(Modifier.weight(1f)) {
+                            Text("POCKETSUBSTRATE",color=mint,style=MaterialTheme.typography.labelSmall,letterSpacing=2.sp)
+                            Text(when(tab){"Apps"->"My apps"; "Connect"->"Connection"; else->tab},fontWeight=FontWeight.Bold,fontSize=30.sp)
+                        }
+                        if(tab=="Apps") {
+                            Tool("Import bundle") { importer.launch(arrayOf("*/*")) }
+                            FilledIconButton(onClick={tab="Studio"},modifier=Modifier.semantics{contentDescription="Create app"}) { Glyph("Create") }
+                        }
                     }
-                    if (host.notice.isNotEmpty()) Text(host.notice, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary)
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    key(tab) {
+                    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if(host.notice.isNotEmpty()) TextButton(onClick=host::clearNotice) { Text(host.notice + "  ×") }
                         when (tab) {
-                            "Apps", "Ready" -> {
-                                if (tab == "Apps") {
+                            "Apps" -> {
+                                val installed = host.apps.filter { it.active != null }
+                                if(pending.isNotEmpty()) Surface(onClick={tab="Activity"}, color=Color(0xff203c34),shape=RoundedCornerShape(16.dp)) {
+                                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment=Alignment.CenterVertically) {
+                                        Glyph("Activity",mint)
+                                        Text("${pending.size} ready to review", Modifier.weight(1f).padding(start=12.dp),color=mint)
+                                        Text("View  ›",color=mint)
+                                    }
+                                }
+                                if(installed.isEmpty()) {
+                                    Text("Your library is empty",style=MaterialTheme.typography.titleLarge)
+                                    Text("Try an included example in Activity or describe your own app in Studio.",color=muted)
+                                    Button(onClick={tab="Studio"}) { Text("Open Studio") }
+                                }
+                                installed.forEach { app ->
+                                    val description = remember(app.active) { host.store.manifest(app.id, app.active!!).description }
+                                    AppRow(app, if(app.pending!=null) "Update available" else description.ifBlank { "Open app" },
+                                        { host.launch(app.id) }, { detail=app.id })
+                                }
+                            }
+                            "Activity" -> {
+                                LaunchedEffect(host.unread) { host.unread=0 }
+                                if(pending.isNotEmpty()) Text("Ready for review",style=MaterialTheme.typography.titleMedium)
+                                pending.forEach { app ->
+                                    AppRow(app,if(app.active==null) "Review new app" else "Review update", {review=app.id}, {detail=app.id})
+                                }
+                                if(host.tasks.isEmpty()) Text("Requests and answers from Direct Studio appear here.",color=muted)
+                                else Text("Recent requests",style=MaterialTheme.typography.titleMedium)
+                                WorkList(host) { review=it }
+                            }
+                            "Studio" -> {
+                                OutlinedButton(onClick={tab="Connect"},modifier=Modifier.fillMaxWidth()) {
+                                    Text(if(host.endpoint.isNotEmpty()) "LAN  ·  " + host.model + "   ›" else "Connection  ·  " + host.connection)
+                                }
                                     val studio = host.studio
                                     if (studio == null) {
                                         OutlinedButton(onClick = { tab = "Connect" }) { Text("Connect to Studio to create apps") }
                                     } else {
                                         val state = studio.optString("state")
                                         val id = studio.optString("appId")
-                                        val busy = state == "generating"
+                                        val busy = state == "generating" && host.endpoint.isEmpty()
                                         Card(Modifier.fillMaxWidth()) {
                                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                Text("Studio", style = MaterialTheme.typography.titleLarge)
-                                                if (id.isNotEmpty()) {
+                                                Text("What would you like to build?", style = MaterialTheme.typography.titleLarge, fontWeight=FontWeight.SemiBold)
+                                                if (id.isNotEmpty() && host.endpoint.isEmpty()) {
                                                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                                         Switch(edit == id, { edit = if (it) id else null }, enabled = !busy)
                                                         Text("Edit latest draft · " + studio.optString("name"), Modifier.padding(start = 8.dp))
@@ -166,16 +255,16 @@ class MainActivity : ComponentActivity() {
                                                 }
                                                 OutlinedTextField(prompt, { prompt = it.take(2000) }, enabled = !busy,
                                                     label = { Text(if (edit == id) "What should change?" else "Describe a new app") },
-                                                    minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())
-                                                Text(if (host.endpoint.isNotEmpty()) "Direct · ${host.model} at ${host.endpoint}" else "Your paired desktop sends this prompt and any draft you edit to its model endpoint.", style = MaterialTheme.typography.bodySmall)
+                                                    minLines = 5, maxLines = 10, modifier = Modifier.fillMaxWidth())
+                                                Text(if (host.endpoint.isNotEmpty()) "Prompts go directly to ${host.endpoint}" else "Your paired desktop sends this prompt and any draft you edit to its model endpoint.", style = MaterialTheme.typography.bodySmall)
                                                 if (busy) {
                                                     LinearProgressIndicator(Modifier.fillMaxWidth())
                                                     TextButton(onClick = host::cancelGeneration) { Text("Cancel generation") }
                                                 } else {
-                                                    Button(enabled = prompt.isNotBlank(), onClick = { host.generate(prompt, edit?.takeIf { it == id }) }) {
-                                                        Text(if (edit == id) "Update draft" else "Create app")
+                                                    Button(modifier=Modifier.fillMaxWidth(), enabled = prompt.isNotBlank(), onClick = { host.generate(prompt, edit?.takeIf { it == id }); prompt=""; if(host.endpoint.isNotEmpty()) tab="Activity" }) {
+                                                        Text(if (edit == id) "Update draft" else if(host.pendingCount>0) "Queue new app" else "Create app")
                                                     }
-                                                    when (state) {
+                                                    if(host.endpoint.isEmpty()) when (state) {
                                                         "failed" -> Text(studio.optString("detail"), color = MaterialTheme.colorScheme.error)
                                                         "cancelled" -> Text("Generation cancelled")
                                                         "sent" -> {
@@ -188,17 +277,7 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     }
-                                }
-                                if (tab == "Apps") OutlinedButton(onClick = { importer.launch(arrayOf("*/*")) }) { Text("Import bundle") }
-                                val shown = host.apps.filter { if (tab == "Ready") it.pending != null else it.active != null }
-                                if (shown.isEmpty()) Text(if (tab == "Ready") "New apps will appear here for review." else "Start in Ready to inspect the included examples, or connect a desktop publisher.")
-                                shown.forEach { app -> Card(Modifier.fillMaxWidth()) {
-                                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text(app.name, style = MaterialTheme.typography.titleLarge)
-                                        Text(if (app.pending != null) "Revision ready for review" else "Installed · works offline", style = MaterialTheme.typography.bodySmall)
-                                        Row { if (tab == "Ready") Button(onClick = { review = app.id }) { Text("Inspect") } else Button(onClick = { host.launch(app.id) }) { Text("Launch") }; TextButton(onClick = { detail = app.id }) { Text("Manage") } }
-                                    }
-                                } }
+                                if(host.tasks.isNotEmpty()) TextButton(onClick={tab="Activity"}) { Text("View activity  ·  ${host.pendingCount} pending") }
                             }
                             "Connect" -> {
                                 Text("Direct Studio", style = MaterialTheme.typography.headlineSmall)
@@ -206,7 +285,7 @@ class MainActivity : ComponentActivity() {
                                 OutlinedTextField(base, { base = it }, singleLine = true, label = { Text("Base URL ending in /v1") })
                                 OutlinedTextField(model, { model = it }, singleLine = true, label = { Text("Model ID") })
                                 Button(enabled = base.trim().matches(Regex("""https?://[0-9.]+(:[0-9]+)?/v1/?""")) && model.isNotBlank(), onClick = {
-                                    host.configure(base, model); edit = null; tab = "Apps"
+                                    host.configure(base, model); edit = null; tab = "Studio"
                                 }) { Text("Use LAN model") }
                                 HorizontalDivider()
                                 if (host.endpoint.isNotEmpty()) {
@@ -214,7 +293,7 @@ class MainActivity : ComponentActivity() {
                                 } else {
                                 Text("Desktop relay", style = MaterialTheme.typography.headlineSmall)
                                 Text(host.connection)
-                                Text("For app creation run npm run studio on your desktop. Once paired, open Apps to describe your idea.")
+                                Text("For app creation run npm run studio on your desktop. Once paired, open Studio to describe your idea.")
                                 Text("Run the publisher on the same Wi-Fi network, then scan its code or paste its pairing link. The code expires after five minutes.")
                                 Button(onClick = { scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan your desktop publisher").setBeepEnabled(false)) }) { Text("Scan pairing QR") }
                                 OutlinedTextField(pairing, { pairing = it }, label = { Text("Pairing link") }, modifier = Modifier.fillMaxWidth(), maxLines = 3)
@@ -223,6 +302,7 @@ class MainActivity : ComponentActivity() {
                             }
                             }
                             "Settings" -> {
+                                OutlinedButton(onClick={tab="Connect"}) { Text("Model & connection") }
                                 Text("Capability bans", style = MaterialTheme.typography.headlineSmall)
                                 Text("A ban applies to every app, even when that app has a grant.")
                                 capabilityNames.forEach { name -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Block $name", Modifier.padding(top = 12.dp)); Switch(name in host.bans, { host.setBan(name, it) }) } }
@@ -236,40 +316,44 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                    }
+                    Dock(if(tab=="Connect") "Studio" else tab, pending.size + host.pendingCount + host.unread) { tab=it }
                 }
             }
         }
+        if(feed) {
+            LaunchedEffect(host.unread) { host.unread=0 }
+            AlertDialog(onDismissRequest={feed=false}, title={Text("Activity")}, text={
+                Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                    if(host.tasks.isEmpty()) Text("No recent requests")
+                    WorkList(host) { feed=false; review=it }
+                }
+            },confirmButton={TextButton(onClick={feed=false}){Text("Hide")}})
+        }
         editing?.let { app ->
             var question by remember(app) { mutableStateOf("") }
-            var answer by remember(app) { mutableStateOf("") }
-            var busy by remember(app) { mutableStateOf(false) }
             fun submit(ask: Boolean, camera: Boolean = false) {
-                busy = true
-                answer = ""
-                val message = if (target.isBlank()) question else "Selected UI element (data): $target\\nUser request: $question"
-                host.revise(app, message, ask, camera) { result, staged ->
-                    busy = false
-                    answer = result
-                    if (staged) { editing = null; review = app.id }
-                }
+                val message = if (target.isBlank()) question else "Selected UI element (data): $target\nUser request: $question"
+                host.enqueue(app, if(camera) "Add camera permission" else message, if(ask) "Ask" else if(camera) "Camera" else "Edit")
+                editing = null
+                if(host.runningId==null) tab="Activity"
             }
-            AlertDialog(onDismissRequest = { if (!busy) editing = null }, title = { Text(app.name) }, text = {
+            AlertDialog(onDismissRequest = { editing = null }, title = { Text(app.name) }, text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Ask or edit sends the installed source and your request to " + host.endpoint, style = MaterialTheme.typography.bodySmall)
                     if (target.isNotBlank()) Text(target, fontFamily = FontFamily.Monospace)
-                    OutlinedTextField(question, { question = it.take(2000) }, enabled = !busy, label = { Text("Question or change") })
-                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    if (answer.isNotEmpty()) Text(answer)
-                    if (app.pending != null) Text("Review the pending revision before making changes.")
-                    if (app.pending == null && host.store.manifest(app.id, app.active!!).capabilities.none { it.name == "camera" })
-                        TextButton(enabled = !busy, onClick = { submit(false, true) }) { Text("Add camera request locally") }
+                    OutlinedTextField(question, { question = it.take(2000) }, label = { Text("Question or change") })
+
+                    if (app.pending != null) Text("Further edits will wait for review.")
+                    if (app.pending == null && remember(app.active) { host.store.file(app.id, app.active!!, "web/app.js").let { it.isFile && it.readText().contains("getUserMedia") } } && host.store.manifest(app.id, app.active!!).capabilities.none { it.name == "camera" })
+                        TextButton(onClick = { submit(false, true) }) { Text("Add camera request locally") }
                 }
             }, confirmButton = {
                 Row {
-                    TextButton(enabled = !busy && question.isNotBlank(), onClick = { submit(true) }) { Text("Ask") }
-                    Button(enabled = !busy && question.isNotBlank() && app.pending == null, onClick = { submit(false) }) { Text("Edit") }
+                    TextButton(enabled = question.isNotBlank(), onClick = { submit(true) }) { Text("Ask") }
+                    Button(enabled = question.isNotBlank(), onClick = { submit(false) }) { Text("Edit") }
                 }
-            }, dismissButton = { TextButton(onClick = { if (busy) host.cancelGeneration() else editing = null }) { Text(if (busy) "Cancel" else "Close") } })
+            }, dismissButton = { TextButton(onClick = { editing = null }) { Text("Close") } })
         }
         review?.let { id -> host.apps.find { it.id == id && it.pending != null }?.let { ReviewDialog(host, it, true) { review = null } } }
         permissionsFor?.let { id -> host.apps.find { it.id == id && it.active != null }?.let { ReviewDialog(host, it, false) { permissionsFor = null } } }
@@ -306,14 +390,15 @@ class MainActivity : ComponentActivity() {
                 } }
                 if (manifest.capabilities.any { it.name == "camera" }) TextButton(onClick = { permission.launch(Manifest.permission.CAMERA) }) { Text("Allow host camera") }
                 if (manifest.capabilities.any { it.name == "location" }) TextButton(onClick = { permission.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }) { Text("Allow host location") }
-                Text("Inspect source files", style = MaterialTheme.typography.titleSmall)
+                var showFiles by remember(revision) { mutableStateOf(false) }
+                TextButton(onClick={showFiles=!showFiles}) { Text(if(showFiles) "Hide files" else "Inspect source files") }
                 val base = host.store.revisionDir(app.id, revision)
-                base.walkTopDown().filter { it.isFile }.take(200).forEach { file ->
+                if(showFiles) base.walkTopDown().filter { it.isFile }.take(200).forEach { file ->
                     TextButton(onClick = { inspected = file.inputStream().bufferedReader().use { reader -> val chars = CharArray(12000); val count = reader.read(chars); if (count < 0) "" else String(chars, 0, count) } }) { Text(file.relativeTo(base).invariantSeparatorsPath) }
                 }
                 if (pending && app.active != null) Text("The previous revision is kept for rollback.", style = MaterialTheme.typography.bodySmall)
             }
-        }, confirmButton = { TextButton(onClick = { if (pending) host.approve(app.id, grants.filter { scope -> manifest.capabilities.none { it.scope == scope && it.name in host.bans } }.toSet(), revision) else host.setGrants(app.id, grants); close() }) { Text(if (pending) "Grant selected & launch" else "Save grants") } }, dismissButton = { Row { if (pending) TextButton(onClick = { host.discard(app.id); close() }) { Text("Discard") }; TextButton(onClick = close) { Text("Later") } } })
+        }, confirmButton = { Button(onClick = { if (pending) host.approve(app.id, grants.filter { scope -> manifest.capabilities.none { it.scope == scope && it.name in host.bans } }.toSet(), revision) else host.setGrants(app.id, grants); close() }) { Text(if (pending) "Launch with grants" else "Save grants") } }, dismissButton = { Row { if (pending) TextButton(onClick = { host.discard(app.id); close() }) { Text("Discard") }; TextButton(onClick = close) { Text("Later") } } })
         inspected?.let { source -> AlertDialog(onDismissRequest = { inspected = null }, title = { Text("Source preview · first 12,000 characters") }, text = { Text(source, Modifier.verticalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }, confirmButton = { TextButton(onClick = { inspected = null }) { Text("Close") } }) }
     }
 }

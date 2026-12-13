@@ -90,6 +90,33 @@ class NetworkService : Service() {
                     ensureActive()
                     call.execute().use { response ->
                         check(response.isSuccessful) { "Model endpoint returned HTTP ${response.code}" }
+                        if (response.body?.contentType()?.subtype == "event-stream") {
+                            val input = response.body!!.source()
+                            val content = StringBuilder()
+                            var last = 0
+                            var sent = 0L
+                            var complete = false
+                            while (!input.exhausted()) {
+                                val line = input.readUtf8LineStrict(262144)
+                                if (!line.startsWith("data:")) continue
+                                val data = line.substring(5).trim()
+                                if (data == "[DONE]") break
+                                val choice = JSONObject(data).optJSONArray("choices")?.optJSONObject(0) ?: continue
+                                val delta = choice.optJSONObject("delta")
+                                if (delta != null && !delta.isNull("content")) content.append(delta.getString("content"))
+                                require(content.length <= 96000) { "Try a smaller app" }
+                                val now = android.os.SystemClock.elapsedRealtime()
+                                if (now - sent >= 120 && content.length > last) {
+                                    reply.progress(content.substring(last))
+                                    last = content.length
+                                    sent = now
+                                }
+                                if (choice.optString("finish_reason") == "stop") { complete = true; break }
+                            }
+                            check(complete) { "Incomplete model response" }
+                            reply.result(content.toString(), "")
+                            return@launch
+                        }
                         val data = response.peekBody(262145).bytes()
                         require(data.size <= 262144) { "Model response too large" }
                         val choice = JSONObject(data.toString(Charsets.UTF_8)).getJSONArray("choices").getJSONObject(0)

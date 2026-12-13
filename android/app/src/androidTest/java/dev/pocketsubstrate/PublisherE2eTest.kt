@@ -61,6 +61,32 @@ class PublisherE2eTest {
                 }
                 scenario.onActivity { it.controller.exitApp() }
             }
+            if (model != null) {
+                scenario.onActivity {
+                    val host = it.controller
+                    val app = host.store.app(id)!!
+                    host.enqueue(app, "Change the answer to 44", "Edit")
+                    host.enqueue(app, "Change the answer to 45", "Edit")
+                    host.enqueue(app, "Which method returns the number?", "Ask")
+                    host.enqueue(app, "Cancel me", "Ask")
+                    host.cancel(host.tasks.first())
+                    assertEquals("Cancelled", host.tasks.first().status)
+                }
+                await {
+                    var done = false
+                    scenario.onActivity {
+                        val jobs = it.controller.tasks
+                        done = jobs[1].status == "Answered" && jobs[2].status == "Awaiting review" && jobs[3].status == "Ready"
+                    }
+                    done
+                }
+                scenario.onActivity { it.controller.discard(id) }
+                await {
+                    var ready = false
+                    scenario.onActivity { ready = it.controller.tasks[2].status == "Ready" }
+                    ready
+                }
+            }
             scenario.onActivity { assertNotNull(it.controller.store.app(id)?.previous); it.controller.unpair() }
         }
     }

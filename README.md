@@ -30,19 +30,27 @@ On Windows use `gradlew.bat` instead of `./gradlew`. The wrapper downloads pinne
 
 **Install both APKs, signed with the same key.** PocketSubstrate has no INTERNET permission. Its separate network helper holds that permission and exposes a signature-protected service; it has no launcher icon. This split prevents generated WebView content from bypassing native network grants through WebRTC. Normal debug builds use the same debug signing key.
 
-Open PocketSubstrate, select **Ready**, inspect an included example, choose its capabilities, and launch. Orbit Tap uses Node for scoring and saved best scores. Field Notes demonstrates app storage and optional approximate location. Android location permission and the sub-app grant are separate decisions.
+Open PocketSubstrate, select **Activity**, inspect an included example, choose its capabilities, and launch. Orbit Tap uses Node for scoring and saved best scores. Field Notes demonstrates app storage and optional approximate location. Android location permission and the sub-app grant are separate decisions.
 
 ## Create apps from your phone
 
-Install both updated APKs. For direct generation, open **Connect → Direct Studio**, enter a private IPv4 base URL such as `http://MODEL_HOST:PORT/v1` and the model ID reported by `GET /v1/models`. Tap **Use LAN model**. This saves the settings locally and pauses desktop publishing. In **Apps**, describe an app, choose **Create app**, then inspect its files and grants before launching. Close it and enable **Edit latest draft** to request changes. Use **Connect → Switch to desktop relay** to return to paired publishing.
+Install both updated APKs. For direct generation, open **Settings → Model & connection → Direct Studio**, enter a private IPv4 base URL such as `http://MODEL_HOST:PORT/v1` and the model ID reported by `GET /v1/models`. Tap **Use LAN model**. This saves the settings locally and pauses desktop publishing. In **Studio**, describe an app, choose **Create app**, then inspect its files and grants before launching. Tap the pencil to request changes. Use **Settings → Model & connection → Switch to desktop relay** to return to paired publishing.
 
 Direct mode uses an unauthenticated OpenAI-compatible Chat Completions endpoint with JSON Schema output. Use HTTP only on a trusted LAN. Prompts and the latest source for edits travel unencrypted over HTTP. Only the signed helper connects to the configured server. It rejects redirects and requires private IPv4 addresses. Generated apps still require per-origin HTTPS grants. Draft editing lasts for the current activity session, while installed apps and endpoint settings persist. Direct mode checks the bundle structure locally and tests JavaScript at launch.
 
 ### Ask about an installed Studio app or change it
 
-With Direct Studio configured, open **Manage → Ask or edit** or use **Ask or edit** while running a Studio app. To target a control, choose **Pick element** and tap the control. Check the displayed selector before submitting. **Ask** returns an answer. **Edit** stages a replacement for review, preserving the installed app ID and saved data. Review pending revisions before editing again. Both actions send the active Studio source and request to the configured model, including the selected element description when present. This works for Studio apps originally delivered by a desktop as well.
+With Direct Studio configured, open **Manage → Ask or edit** or tap the pencil while running a Studio app. To target a control, choose **⋯ → Pick element** and tap the control. Check the displayed selector before submitting. **Ask** returns an answer. **Edit** stages a replacement for review, preserving the installed app ID and saved data. Additional edits wait for the previous review and use the active version when they start. Both actions send the active Studio source and request to the configured model, including the selected element description when present. This works for Studio apps originally delivered by a desktop as well.
 
 For an older Studio app that already calls video-only getUserMedia, **Add camera request locally** stages a camera declaration without contacting the model. Inspect the revision, select camera and use **Allow host camera** to authorize Android access. A global camera ban overrides grants. Only grant camera to trusted code. If the app also has network access, it could send captured data to granted destinations.
+
+### Fullscreen and Activity
+
+Tap a library row to launch. The four-corner icon hides the host toolbar and system bars. Back restores the toolbar without restarting the app. The overflow menu contains permissions, rollback when available, and Activity.
+
+Direct Studio queues requests while you continue using your app. Open Activity from the toolbar or bottom navigation to watch live output, hide it, cancel work, read an answer, or review and launch a revision. Answers stream as text and generated code streams as raw structured output. Endpoints returning a single JSON response only show the final result. Enable ready notifications in Settings to receive system alerts.
+
+Requests run one at a time. When an edit is waiting for your review, requests for other apps and questions can proceed. Choosing a different connection cancels outstanding work. The queue and answers live in memory for the current activity session. Closing the activity or Android reclaiming the process can interrupt jobs. Staged bundles and installed apps persist.
 
 ### Optional desktop relay
 
@@ -60,8 +68,8 @@ The desktop address must be reachable from the phone. The model address must be 
 
 For hosted OpenAI, leave `OPENAI_BASE_URL` unset and supply `OPENAI_API_KEY` and `OPENAI_MODEL` in the desktop environment. Choose a Responses model with [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs). The hosted key stays on the desktop and is never forwarded to a custom endpoint.
 
-1. Pair in **Connect** using the QR code or link. Studio accepts only the phone paired for this run. Restarting Studio requires pairing again.
-2. In **Apps**, describe a small app and select **Create app**. You can cancel an in-progress request. Return to the foreground to catch up after a disconnect.
+1. Pair in **Settings → Model & connection** using the QR code or link. Studio accepts only the phone paired for this run. Restarting Studio requires pairing again.
+2. In **Studio**, describe a small app and select **Create app**. You can cancel an in-progress request. Return to the foreground to catch up after a disconnect.
 3. Inspect the generated files and capability requests, then launch to test on Android. All Studio revisions require review.
 4. Close the app, enable **Edit latest draft**, replace the prompt with feedback, and choose **Update draft**. Leave the switch off to start a separate app.
 
@@ -75,9 +83,9 @@ Run from the root, with desktop and phone on the same reachable network:
 npm run publish -- examples/touch-game --host YOUR_LAN_IP
 ```
 
-Allow inbound TCP 9443 for the publisher on your private network if needed. On the phone, open **Connect** and scan the QR code or paste its pairing link. Codes expire after five minutes and can be used once. Restart the publisher for a new code. Its certificate identity and hashed client credentials are saved outside the checkout, under the user's `.pocketsubstrate/publisher` directory; `--identity` selects another private directory.
+Allow inbound TCP 9443 for the publisher on your private network if needed. On the phone, open **Settings → Model & connection** and scan the QR code or paste its pairing link. Codes expire after five minutes and can be used once. Restart the publisher for a new code. Its certificate identity and hashed client credentials are saved outside the checkout, under the user's `.pocketsubstrate/publisher` directory; `--identity` selects another private directory.
 
-The publisher watches the app and sends each changed bundle. Review a new app in **Ready**, then use **Manage → Allow live edits** and launch it to opt into automatic reloads within existing grants. New capabilities or expanded HTTPS scopes require review. Keep the host foregrounded to receive changes. After backgrounding, close and launch the app again to re-enable its live session.
+The publisher watches the app and sends each changed bundle. Review a new app in **Activity**, then use **Manage → Allow live edits** and launch it to opt into automatic reloads within existing grants. New capabilities or expanded HTTPS scopes require review. Keep the host foregrounded to receive changes. After backgrounding, close and launch the app again to re-enable its live session.
 
 Both JS runtimes restart on updates. SDK storage persists; rollback restores code, not data. The native **Close app** and **Rollback** controls remain available. Installed apps work offline.
 

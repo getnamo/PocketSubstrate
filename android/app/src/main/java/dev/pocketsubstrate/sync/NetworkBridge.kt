@@ -28,23 +28,27 @@ class NetworkBridge private constructor(private val context: Context) {
         }
         withTimeout(10000) { ready.await() }
     }
+    private abstract class Reply : IReply.Stub() {
+        override fun progress(chunk: String) {}
+    }
     suspend fun pair(link: String): String {
         val service = service()
         return withTimeout(20000) { suspendCancellableCoroutine { continuation ->
-            service.pair(link, object : IReply.Stub() {
+            service.pair(link, object : Reply() {
                 override fun result(value: String, error: String) {
                     if (continuation.isActive) continuation.resumeWith(if (error.isEmpty()) Result.success(value) else Result.failure(IllegalStateException(error)))
                 }
             })
         } }
     }
-    suspend fun generate(base: String, body: String): JSONObject {
+    suspend fun generate(base: String, body: String, stream: (String) -> Unit): JSONObject {
         require(body.length <= 180000) { "Draft too large" }
         val service = service()
         val id = UUID.randomUUID().toString()
         return withTimeout(185000) { suspendCancellableCoroutine { continuation ->
             continuation.invokeOnCancellation { runCatching { service.cancelFetch(id) } }
-            service.generate(id, base, body, object : IReply.Stub() {
+            service.generate(id, base, body, object : Reply() {
+                override fun progress(chunk: String) { if (continuation.isActive) stream(chunk) }
                 override fun result(value: String, error: String) {
                     if (continuation.isActive) continuation.resumeWith(runCatching { check(error.isEmpty()) { error }; JSONObject(value) })
                 }
@@ -55,7 +59,7 @@ class NetworkBridge private constructor(private val context: Context) {
         val service = service(); val id = UUID.randomUUID().toString()
         return withTimeout(15000) { suspendCancellableCoroutine { continuation ->
             continuation.invokeOnCancellation { runCatching { service.cancelFetch(id) } }
-            service.fetch(id, url, JSONArray(origins).toString(), object : IReply.Stub() {
+            service.fetch(id, url, JSONArray(origins).toString(), object : Reply() {
                 override fun result(value: String, error: String) {
                     if (continuation.isActive) continuation.resumeWith(runCatching { check(error.isEmpty()) { error }; JSONObject(value) })
                 }

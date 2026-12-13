@@ -32,72 +32,127 @@ class HostController(private val activity: MainActivity) {
     private val direct = DirectStudio(activity)
     var endpoint by mutableStateOf(store.setting("endpoint").orEmpty()); private set
     var model by mutableStateOf(store.setting("model").orEmpty()); private set
-    private var draft: JSONObject? = null
+    class Task(val id: String, val title: String, val prompt: String, val kind: String) {
+        var status by mutableStateOf("Queued")
+        var output by mutableStateOf("")
+        var revision by mutableStateOf<String?>(null)
+        val waiting get() = status == "Queued" || status == "Awaiting review"
+        val active get() = waiting || status == "Streaming"
+    }
+    val tasks = mutableStateListOf<Task>()
+    private var worker: Job? = null
+    private var current: Task? = null
     private var generation: Job? = null
+    var unread by mutableIntStateOf(0)
+    val pendingCount get() = tasks.count { it.active }
+    fun clearNotice() { notice = "" }
     private fun state(value: String) = JSONObject().put("state", value)
     var studio by mutableStateOf(if (endpoint.isEmpty()) null else state("idle")); private set
 
     fun configure(base: String, name: String) {
+        tasks.filter { it.active }.forEach { it.status = "Cancelled" }
         generation?.cancel()
-        generation = null
         publisher.stop()
         endpoint = base.trim().trimEnd('/')
         model = name.trim()
         store.setSetting("endpoint", endpoint)
         store.setSetting("model", model)
-        draft = null
         studio = if (endpoint.isEmpty()) null else state("idle")
         notice = ""
         if (endpoint.isEmpty() && foreground) publisher.start()
     }
     fun generate(prompt: String, edit: String?) {
-        if (!foreground || studio == null || prompt.isBlank() || prompt.length > 2000 || generation?.isActive == true) return
+        if (!foreground || studio == null || prompt.isBlank() || prompt.length > 2000) return
         if (endpoint.isEmpty()) return publisher.generate(prompt.trim(), edit)
-        if (edit != null && (draft == null || edit != studio?.optString("appId"))) return
-        val id = edit ?: "studio-" + java.util.UUID.randomUUID()
-        val prior = studio!!
-        fun update(value: String) = JSONObject(prior.toString()).put("state", value)
-        studio = update("generating")
-        generation = scope.launch {
-            try {
-                val source = direct.request(endpoint, model, prompt.trim(), if (edit != null) draft else null)
-                val app = store.stage(direct.pack(id, source), "direct-studio")
-                draft = source
-                studio = state("sent").put("appId", id).put("name", app.name)
-                onStaged(app)
-            } catch (e: CancellationException) {
-                if (generation == coroutineContext[Job]) studio = update("cancelled")
-            } catch (e: Exception) {
-                studio = update("failed").put("detail", e.message?.take(180) ?: "Generation failed")
-            }
-        }
+        if (edit != null) {
+            val app = store.app(edit) ?: return
+            enqueue(app, prompt, "Edit")
+        } else enqueue(null, prompt, "Create")
     }
-    fun revise(app: AppRecord, prompt: String, ask: Boolean, cameraOnly: Boolean, done: (String, Boolean) -> Unit) {
-        if (generation?.isActive == true) return done("Another request is running.", false)
-        generation = scope.launch {
-            try {
-                val source = direct.source(store, app.id, app.active!!)
-                val result = when {
-                    cameraOnly -> {
-                        source.getJSONArray("capabilities").put(JSONObject().put("name", "camera")
-                            .put("reason", "Allow this app to use live camera video while open."))
-                        source
-                    }
-                    else -> direct.request(endpoint, model, prompt, source, ask)
-                }
-                if (ask) return@launch done(result.getString("answer"), false)
-                val staged = store.stageStudioEdit(app, direct.pack(app.id, result))
-                if (staged.pending == null) return@launch done("No changes returned.", false)
-                if (runningId == app.id) exitApp()
-                refresh()
-                done("", true)
-            } catch (e: Exception) {
-                done(if (e is CancellationException) "Cancelled" else e.message?.take(180) ?: "Request failed", false)
-            }
-        }
+    fun enqueue(app: AppRecord?, prompt: String, kind: String) {
+        if (endpoint.isEmpty()) return
+        val task = Task(app?.id ?: "studio-" + java.util.UUID.randomUUID(), app?.name ?: "New app", prompt.trim(), kind)
+        tasks.add(0, task)
+        tasks.filterNot { it.active }.drop(30).forEach { tasks.remove(it) }
+        pump()
+    }
+    fun cancel(task: Task) {
+        if (task == current) generation?.cancel() else if (task.waiting) task.status = "Cancelled"
     }
     fun cancelGeneration() {
-        if (endpoint.isEmpty()) publisher.cancelGeneration() else generation?.cancel()
+        if (endpoint.isEmpty()) publisher.cancelGeneration() else current?.let(::cancel)
+    }
+    private fun pump() {
+        if (worker?.isCompleted == false || endpoint.isEmpty()) return
+        worker = scope.launch(start = CoroutineStart.LAZY) {
+            while (isActive) {
+                val task = tasks.asReversed().firstOrNull {
+                    if (!it.waiting) false
+                    else if (it.kind != "Ask" && (store.app(it.id)?.pending != null || (runningId == it.id && !runtimeStatus.startsWith("Running")))) {
+                        it.status = "Awaiting review"
+                        false
+                    } else true
+                } ?: break
+                current = task
+                generation = launch { process(task) }
+                generation!!.join()
+                current = null
+            }
+        }
+        worker!!.start()
+    }
+    private suspend fun process(task: Task) {
+        task.status = "Streaming"
+        val ask = task.kind == "Ask"
+        val create = task.kind == "Create"
+        if (create) studio = state("generating")
+        try {
+            val app = if (create) null else checkNotNull(store.app(task.id)) { "App removed" }
+            val source = app?.let { direct.source(store, it.id, checkNotNull(it.active)) }
+            val result = if (task.kind == "Camera") {
+                checkNotNull(source).getJSONArray("capabilities").put(JSONObject().put("name", "camera")
+                    .put("reason", "Allow this app to use live camera video while open."))
+                source
+            } else direct.request(endpoint, model, task.prompt, source, ask) { chunk ->
+                scope.launch {
+                    if (task.status == "Streaming") task.output = (task.output + chunk).takeLast(6000)
+                }
+            }
+            if (ask) {
+                task.output = result.getString("answer")
+                task.status = "Answered"
+            } else {
+                val envelope = direct.pack(task.id, result)
+                val staged = if (app == null) store.stage(envelope, "direct-studio") else store.stageStudioEdit(app, envelope)
+                task.revision = staged.pending
+                task.status = if (staged.pending == null) "Unchanged" else "Ready"
+                task.output = staged.name
+                if (create) studio = state("sent").put("appId", staged.id).put("name", staged.name)
+                refresh()
+                if (staged.pending != null) notifyReady(staged)
+            }
+        } catch (e: CancellationException) {
+            task.status = "Cancelled"
+            task.output = ""
+            if (create && endpoint.isNotEmpty()) studio = state("idle")
+            return
+        } catch (e: Exception) {
+            task.status = "Failed"
+            task.output = e.message?.take(180) ?: "Request failed"
+            if (create) studio = state("failed").put("detail", task.output)
+        }
+        unread++
+        val summary = if (task.revision != null) task.output + " ready to review" else task.title + " · " + task.status
+        if (foreground) android.widget.Toast.makeText(activity, summary, android.widget.Toast.LENGTH_SHORT).show()
+        if (task.revision == null) notifyActivity(summary)
+    }
+    private fun notifyActivity(summary: String) {
+        val intent = Intent(activity, MainActivity::class.java).putExtra("activityFeed", true)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val pending = PendingIntent.getActivity(activity, 42, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val notification = NotificationCompat.Builder(activity, "ready").setSmallIcon(android.R.drawable.ic_menu_view)
+            .setContentTitle(summary).setContentText("Open Studio activity").setContentIntent(pending).setAutoCancel(true).build()
+        runCatching { NotificationManagerCompat.from(activity).notify(42, notification) }
     }
     private val publisher = PublisherClient(activity, store, { envelope, owner ->
         val app = store.stage(envelope, owner)
@@ -119,7 +174,15 @@ class HostController(private val activity: MainActivity) {
             } catch (e: Exception) { notice = "Example import: ${e.message}" }
         }
     }
-    fun refresh() { apps = store.apps(); bans = store.bans() }
+    fun refresh() {
+        apps = store.apps()
+        bans = store.bans()
+        tasks.filter { it.status == "Ready" }.forEach { task ->
+            val record = apps.find { it.id == task.id }
+            if (record?.pending != task.revision) task.status = if (record?.active == task.revision) "Installed" else "Closed"
+        }
+        if (tasks.any { it.waiting }) pump()
+    }
     private fun onStaged(staged: AppRecord) {
         val app = store.app(staged.id) ?: return
         if (app.pending != staged.pending) return
@@ -168,7 +231,7 @@ class HostController(private val activity: MainActivity) {
     fun delete(id: String) { if (runningId == id) exitApp(); android.webkit.WebStorage.getInstance().deleteOrigin("https://$id.substrate.invalid"); store.delete(id); refresh() }
     fun resume() { foreground = true; if (endpoint.isEmpty()) publisher.start(); val id = runningId; if (id != null) launch(id, false) }
     fun pause() { foreground = false; stopRuntime(); liveSession = false; publisher.stop(); store.recoverIncomplete(); refresh() }
-    fun close() { pause(); publisher.close(); scope.cancel() }
+    fun close() { scope.cancel(); pause(); publisher.close(); scope.cancel() }
     private fun stopRuntime() { runtimeGeneration++; val old = runtime; runtime = null; old?.close() }
     private fun notifyReady(app: AppRecord) {
         if (!NotificationManagerCompat.from(activity).areNotificationsEnabled()) return

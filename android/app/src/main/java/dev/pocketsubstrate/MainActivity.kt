@@ -361,7 +361,7 @@ class MainActivity : ComponentActivity() {
                     OutlinedTextField(question, { question = it.take(2000) }, label = { Text("Question or change") })
 
                     OutlinedButton(enabled = question.isNotBlank(), onClick = { submit(false, test = true) }) { Text("Test & fix") }
-                    Text("Describe the expected behavior. The model plans a test and gets the failure report. Android runs a temporary copy with empty storage and no device grants. Passing fixes go to review.", style = MaterialTheme.typography.bodySmall)
+                    Text("Test & fix sends screenshots and diagnostics from a temporary app to the model. It starts with empty storage and no device grants. Up to 3 repairs are tested before review.", style = MaterialTheme.typography.bodySmall)
                     if (app.pending != null) Text("Further edits will wait for review.")
                     if (app.pending == null && remember(app.active) { host.store.file(app.id, app.active!!, "web/app.js").let { it.isFile && it.readText().contains("getUserMedia") } } && host.store.manifest(app.id, app.active!!).capabilities.none { it.name == "camera" })
                         TextButton(onClick = { submit(false, true) }) { Text("Add camera request locally") }

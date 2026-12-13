@@ -50,9 +50,11 @@ For an older Studio app that already calls video-only getUserMedia, **Add camera
 
 In **Ask or edit**, describe an action and its expected result, such as “Tap Plus once and check that the count reads 1.” Choose **Test & fix**. Follow progress in **Activity** or return later and open **Test report**.
 
-The configured model receives the request and active source and designs up to ten steps. Android runs them in a temporary WebView and Node instance with empty storage and no device or network grants. On failure the model receives diagnostics, including observed text and errors, for one repair attempt. Android runs the proposed code with the original permission declarations and repeats the same steps. Only a passing repair goes to review. Inspect the changes before installing.
+Use a model that supports OpenAI-compatible image input and structured output. It receives the request and active source and designs up to ten steps. Android runs them in a temporary WebView and Node instance with empty storage and no device or network grants. A private display renders the test app. The host sends the configured endpoint compressed screenshots of that WebView at launch and after the steps, plus diagnostics including observed text and errors. Screenshots stay out of the saved queue. The text report includes the model's observations. Use a trusted endpoint, since HTTP sends this content unencrypted.
 
-Tests can click elements, fill fields and check DOM visibility or text. They cannot verify canvas rendering, real gestures, timing-sensitive gameplay, hardware or existing user data. Check the report to see which assertions the model chose.
+On failure the model can propose up to three repairs within an eight-minute run. Each uses the latest candidate and observations, the original permission declarations and the same test steps. Both the scripted checks and screenshot review must pass before a revision goes to review. If the scripted checks pass but the visual assessment flags a problem, the host requests a second assessment. Conflicting verdicts stop the run. Inspect the report and changes before installing.
+
+Tests can click elements, fill fields and check DOM visibility or text. Screenshots help check colors, layout and canvas content. Two still frames cannot establish smooth animation, gesture response or timing-sensitive gameplay. Test hardware and saved data separately.
 
 ### Fullscreen and Activity
 
